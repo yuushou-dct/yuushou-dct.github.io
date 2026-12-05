@@ -140,14 +140,9 @@ function lightKey(key){
 
 
 
-// キーボード入力
+// 物理キーボードと画面キーボードで共通の入力判定
 
-document.addEventListener(
-  "keydown",
-  function(event){
-
-    const key =
-      event.key.toLowerCase();
+function inputKey(key){
 
 
     if(!/^[a-z]$/.test(key)){
@@ -230,8 +225,24 @@ document.addEventListener(
 
     }
 
-  }
-);
+}
+
+// Keep shortcuts, IME composition and form controls independent of practice input.
+function handleTypingKeydown(event){
+  if(event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+  if(event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+  const key = event.key.toLowerCase();
+  if(!/^[a-z]$/.test(key)) return;
+  event.preventDefault();
+  inputKey(key);
+}
+document.addEventListener("keydown", handleTypingKeydown);
+
+document.querySelectorAll(".keyboard .key").forEach(function(element){
+  element.addEventListener("click", function(){
+    inputKey(element.dataset.key);
+  });
+});
 
 
 

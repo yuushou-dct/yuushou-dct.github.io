@@ -133,6 +133,13 @@ h1 {
 }
 
 .key {
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
   width: 52px;
   width: min(52px, 8cqw);
   height: 52px;
@@ -556,4 +563,9 @@ footer {
     padding: 8px;
     font-size: 12px;
   }
+}
+
+.key:focus-visible {
+  outline: 2px solid #8bb9ff;
+  outline-offset: 2px;
 }

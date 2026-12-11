@@ -216,6 +216,25 @@ footer {
 
 /* 右側のPayhipパネル */
 
+/* The rail mirrors the banner's 1:2 size so their top edges stay aligned.
+   Panels may grow below it; links never shrink when more apps are added. */
+.paid-panels {
+  width: 100%;
+  max-width: 220px;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1 / 2;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.paid-panels > .payhip-panel {
+  flex: 0 0 auto;
+}
+
+
 .payhip-panel {
   position: static;
 
@@ -490,10 +509,16 @@ footer {
     order: 2;
   }
 
-  .payhip-panel {
+  .paid-panels {
     width: 90%;
     max-width: 400px;
+    aspect-ratio: auto;
     order: 3;
+  }
+
+  .paid-panels > .payhip-panel {
+    width: 100%;
+    max-width: none;
   }
 }
 

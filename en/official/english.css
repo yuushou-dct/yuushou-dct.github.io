@@ -1,0 +1,17 @@
+/* Keep long English names within the original panels and card grids. */
+.page-hero h1, .story h2, .story h3, .panel, .card-copy {
+  overflow-wrap: anywhere;
+}
+.page-hero h1 { text-wrap: balance; }
+.site-header nav, .site-header nav a { white-space: nowrap; }
+.panel > div { min-width: 0; }
+@media (min-width: 641px) and (max-width: 800px) {
+  .panels.two { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .product-art .tag { padding-inline: 5px; }
+  .site-header nav { letter-spacing: normal; }
+}
+.arrow, .card-copy h3 span {
+  font-family: "Segoe UI Symbol", "DejaVu Sans", sans-serif;
+}

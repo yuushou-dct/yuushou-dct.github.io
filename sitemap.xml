@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://yuushou-dct.github.io/</loc>
   </url>
@@ -14,38 +14,122 @@
   </url>
   <url>
     <loc>https://yuushou-dct.github.io/official/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/"/>
   </url>
   <url>
     <loc>https://yuushou-dct.github.io/official/about/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/about/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/about/"/>
   </url>
   <url>
     <loc>https://yuushou-dct.github.io/official/adventure/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/adventure/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/adventure/"/>
   </url>
   <url>
     <loc>https://yuushou-dct.github.io/official/apps/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/apps/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/apps/"/>
   </url>
   <url>
     <loc>https://yuushou-dct.github.io/official/downloads/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/downloads/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/downloads/"/>
   </url>
   <url>
     <loc>https://yuushou-dct.github.io/official/games/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/games/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/games/"/>
   </url>
   <url>
     <loc>https://yuushou-dct.github.io/official/news/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/news/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/news/"/>
   </url>
   <url>
     <loc>https://yuushou-dct.github.io/official/works/flashlight/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/works/flashlight/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/works/flashlight/"/>
   </url>
   <url>
     <loc>https://yuushou-dct.github.io/official/works/paper-plane/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/works/paper-plane/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/works/paper-plane/"/>
   </url>
   <url>
     <loc>https://yuushou-dct.github.io/official/works/soccer/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/works/soccer/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/works/soccer/"/>
   </url>
   <url>
     <loc>https://yuushou-dct.github.io/official/works/sprint/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/works/sprint/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/works/sprint/"/>
   </url>
   <url>
     <loc>https://yuushou-dct.github.io/official/works/star-navi/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/works/star-navi/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/works/star-navi/"/>
+  </url>
+  <url>
+    <loc>https://yuushou-dct.github.io/en/official/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/"/>
+  </url>
+  <url>
+    <loc>https://yuushou-dct.github.io/en/official/about/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/about/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/about/"/>
+  </url>
+  <url>
+    <loc>https://yuushou-dct.github.io/en/official/adventure/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/adventure/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/adventure/"/>
+  </url>
+  <url>
+    <loc>https://yuushou-dct.github.io/en/official/apps/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/apps/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/apps/"/>
+  </url>
+  <url>
+    <loc>https://yuushou-dct.github.io/en/official/downloads/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/downloads/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/downloads/"/>
+  </url>
+  <url>
+    <loc>https://yuushou-dct.github.io/en/official/games/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/games/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/games/"/>
+  </url>
+  <url>
+    <loc>https://yuushou-dct.github.io/en/official/news/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/news/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/news/"/>
+  </url>
+  <url>
+    <loc>https://yuushou-dct.github.io/en/official/works/flashlight/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/works/flashlight/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/works/flashlight/"/>
+  </url>
+  <url>
+    <loc>https://yuushou-dct.github.io/en/official/works/paper-plane/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/works/paper-plane/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/works/paper-plane/"/>
+  </url>
+  <url>
+    <loc>https://yuushou-dct.github.io/en/official/works/soccer/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/works/soccer/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/works/soccer/"/>
+  </url>
+  <url>
+    <loc>https://yuushou-dct.github.io/en/official/works/sprint/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/works/sprint/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/works/sprint/"/>
+  </url>
+  <url>
+    <loc>https://yuushou-dct.github.io/en/official/works/star-navi/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://yuushou-dct.github.io/official/works/star-navi/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://yuushou-dct.github.io/en/official/works/star-navi/"/>
   </url>
 </urlset>

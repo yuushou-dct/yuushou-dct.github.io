@@ -1,0 +1,9 @@
+---
+layout: null
+---
+{% comment %}Keep the plain-text sitemap in sync with the canonical URLs in sitemap.xml.{% endcomment -%}
+{% capture sitemap_xml %}{% include_relative sitemap.xml %}{% endcapture -%}
+{% assign locations = sitemap_xml | split: '<loc>' -%}
+{% for location in locations offset:1 -%}
+{{ location | split: '</loc>' | first | strip | replace: '&amp;', '&' }}
+{% endfor -%}

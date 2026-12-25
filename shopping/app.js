@@ -1,83 +1,367 @@
-const $=s=>document.querySelector(s)
-const icons=['layout-grid','headphones','shirt','armchair','lamp','flower-2','bike','tent']
-const cats=[...new Set(['すべて','家電・デジタル','ファッション','インテリア','生活雑貨','美容・コスメ','スポーツ','アウトドア',...products.map(p=>p[1])])]
-let slide=0, mode='', saved=new Set()
-try{saved=new Set(JSON.parse(localStorage.yuushouShopping||'[]'))}catch{}
-const icon=name=>'<i data-lucide="'+name+'"></i>'
-cats.forEach((cat,i)=>{
- const btn=document.createElement('button')
- btn.innerHTML=icon(icons[i]||'tag')
- btn.append(cat)
- btn.onclick=()=>show(cat)
- $('nav').append(btn)
+'use strict'
+const $ = selector => document.querySelector(selector)
+const products = catalog.products.filter(item => item.enabled !== false && item.title && Links.url(item.url))
+const banners = catalog.banners.filter(item => item.enabled !== false && item.title && Links.url(item.url))
+const departments = new Map(categories.map(c => [c.name, c]))
+let favorites = new Set()
+try { favorites = new Set(JSON.parse(localStorage.yuushouShopping || '[]')) } catch {}
+let state
+let results = []
+const pageSize = 30
+const normal = text => text.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96))
+function matches(text, query) {
+  const source = normal(text)
+  return normal(query).trim().split(/\s+/).every(term => source.includes(term))
+}
+function node(tag, className = '', text = '') {
+  const el = document.createElement(tag)
+  el.className = className
+  el.textContent = text
+  return el
+}
+function btn(label, action, css = '') {
+  const el = node('button', css, label)
+  el.type = 'button'
+  el.onclick = action
+  return el
+}
+function icon(name) {
+  const i = node('i')
+  i.dataset.lucide = name
+  return i
+}
+function drawIcons() {
+  lucide.createIcons({attrs: {'aria-hidden': 'true'}})
+}
+function categoryIcon(c) {
+  const bg = node('span', 'bubble tone-' + (categories.indexOf(c) % 8))
+  bg.append(icon(c.icon))
+  return bg
+}
+function closeOverlays() {
+  for (const d of document.querySelectorAll('dialog[open]')) d.close()
+  $('#suggestions').hidden = true
+}
+function navigate(next = {}) {
+  const params = new URLSearchParams()
+  for (const key of ['cat', 'sub', 'q', 'fav']) {
+    if (next[key]) params.set(key, next[key])
+  }
+  const url = new URL(location.href)
+  if (location.protocol === 'file:') url.hash = params.toString()
+  else url.search = params.toString()
+  history.pushState(null, '', url)
+  render()
+  window.scrollTo(0, 0)
+}
+function readState() {
+  const p = new URLSearchParams(location.protocol === 'file:' ? location.hash.slice(1) : location.search)
+  const department = departments.get(p.get('cat'))
+  const cat = department?.name || ''
+  const sub = department?.subs.includes(p.get('sub')) ? p.get('sub') : ''
+  const q = (p.get('q') || '').trim().slice(0,120)
+  const fav = p.get('fav') === 'true'
+  return { cat, sub, q, fav, home: !cat && !q && !fav }
+}
+
+// Category names, common alternative spellings and subcategories share the same search rules.
+function categoryMatches(c, q) {
+  return matches([c.name, c.aliases, ...c.subs].join(' '), q)
+}
+function productMatches(p, q) {
+  return matches([p.title, p.brand, p.description, p.keywords, p.category, p.sub, departments.get(p.category)?.aliases].join(' '), q)
+}
+function pickCategory(c, sub = '') {
+  navigate({cat: c.name, sub})
+}
+function setupNavigation() {
+  $('.logo').onclick = e => { e.preventDefault(); navigate() }
+  $('#up').onclick = () => window.scrollTo(0, 0)
+  $('#favorites').onclick = () => navigate({fav: !state.fav})
+  $('#guide-copy').textContent = categories.length + 'のカテゴリーから、あなたにぴったりのアイテムを。'
+  const labels = ['家電・デジタル','パソコン','ファッション','食品','美容・コスメ','インテリア','日用品','スポーツ']
+  categories.forEach((c, i) => {
+    $('#scope').add(new Option(c.name, c.name))
+    if (i < labels.length) {
+      const link = btn(labels[i], () => pickCategory(c))
+      link.dataset.cat = c.name
+      $('nav').append(link)
+    }
+    if (i < (products.length ? 8 : 16)) {
+      const tile = btn(c.name, () => pickCategory(c), 'tile')
+      tile.prepend(categoryIcon(c))
+      $('#tiles').append(tile)
+    }
+  })
+  for (const b of document.querySelectorAll('.directory')) b.onclick = openDirectory
+  for (const b of document.querySelectorAll('.close')) b.onclick = () => b.closest('dialog').close()
+  $('#category-search').oninput = () => {
+    const selected = $('#groups [aria-pressed=true]')
+    listCategories(selected === $('#groups').firstChild ? '' : selected.textContent)
+  }
+  $('#search').onsubmit = e => {
+    e.preventDefault()
+    const cat = $('#scope').value
+    navigate({q: $('#query').value.trim(), cat, sub: state.cat === cat ? state.sub : '', fav: state.fav})
+  }
+  $('#scope').onchange = suggest
+  $('#query').oninput = suggest
+  $('#query').onfocus = suggest
+  $('#search').onkeydown = e => {
+    if (e.key === 'Escape' && !$('#suggestions').hidden) {
+      e.preventDefault()
+      $('#suggestions').hidden = true
+    }
+  }
+  document.addEventListener('click', e => {
+    if (!$('#search').contains(e.target)) $('#suggestions').hidden = true
+  })
+  $('#search').onfocusout = e => {
+    if (e.relatedTarget && !$('#search').contains(e.relatedTarget)) $('#suggestions').hidden = true
+  }
+  $('#sort').onchange = listProducts
+  $('#more').onclick = appendProducts
+  window.onpopstate = render
+}
+function suggest() {
+  const q = $('#query').value.trim()
+  const box = $('#suggestions')
+  box.replaceChildren()
+  box.hidden = true
+  if (!q) return
+  const cat = $('#scope').value
+  const choices = categories.filter(c => (!cat || cat === c.name) && categoryMatches(c, q))
+  for (const c of choices.slice(0,3)) {
+    const sub = c.subs.find(s => matches(s, q)) || ''
+    const b = btn(sub ? c.name + ' / ' + sub : c.name, () => pickCategory(c, sub))
+    b.prepend(icon('layers'))
+    box.append(b)
+  }
+  const items = products.filter(p => (!cat || cat === p.category) && (!state.fav || favorites.has(p.id)) &&
+    (!state.sub || cat !== state.cat || p.sub === state.sub) && productMatches(p, q))
+  for (const p of items.slice(0,4)) {
+    const b = btn(p.title, () => showProduct(p))
+    b.prepend(icon('search'))
+    box.append(b)
+  }
+  box.hidden = !box.childElementCount
+  drawIcons()
+}
+
+function openDirectory() {
+  $('#category-search').value = ''
+  listCategories()
+  $('#directory').showModal()
+  if (matchMedia('(pointer:fine)').matches) $('#category-search').focus()
+}
+function listCategories(group = '') {
+  const query = $('#category-search').value.trim()
+  const groups = $('#groups')
+  const list = $('#category-list')
+  groups.replaceChildren()
+  list.replaceChildren()
+  for (const name of ['', ...new Set(categories.map(c => c.group))]) {
+    const b = btn(name || 'すべて', () => listCategories(name), 'chip')
+    b.ariaPressed = String(group === name)
+    groups.append(b)
+  }
+  const selectedGroup = groups.querySelector('[aria-pressed="true"]')
+  groups.scrollLeft = selectedGroup.offsetLeft - groups.offsetLeft - 10
+  for (const c of categories) {
+    if ((group && c.group !== group) || !categoryMatches(c, query)) continue
+    const box = node('article')
+    const title = btn(c.name, () => pickCategory(c))
+    title.prepend(categoryIcon(c))
+    title.append(icon('chevron-right'))
+    const links = node('div', 'sublinks')
+    for (const s of c.subs) {
+      const b = btn(s, () => pickCategory(c, s))
+      if (query && matches(s, query)) b.className = 'matched'
+      links.append(b)
+    }
+    box.append(title, links)
+    list.append(box)
+  }
+  if (!list.childElementCount) list.append(node('p', '', '一致するカテゴリーがありません。'))
+  list.scrollTop = 0
+  drawIcons()
+}
+
+function affiliateLink(item) {
+  const a = node('a')
+  a.href = Links.url(item.url)
+  a.target = '_blank'
+  a.rel = 'sponsored nofollow noopener'
+  return a
+}
+// Count an impression only after a placement has entered the viewport.
+// Never load pixels in a local file or the editor.
+const impressions = new IntersectionObserver(entries => {
+  for (const {target, isIntersecting} of entries) {
+    if (!isIntersecting) continue
+    impressions.unobserve(target)
+    const pixel = new Image(1, 1)
+    pixel.alt = ''
+    pixel.className = 'pixel'
+    pixel.src = target.dataset.pixel
+    target.append(pixel)
+  }
 })
-function banner(index){
- slide=(index+banners.length)%banners.length
- const [src,title,desc,,color]=banners[slide]
- $('#hero').style.background=color
- $('#hero img').src='images/'+src
- $('h1').textContent=title
- $('#hero p').textContent=desc
- $('#dots').replaceChildren()
- banners.forEach((_,i)=>{
-  const dot=document.createElement('button')
-  dot.ariaLabel='特集'+(i+1)
-  dot.classList.toggle('active',i===slide)
-  dot.onclick=()=>banner(i)
-  $('#dots').append(dot)
- })
+function observe(el, item) {
+  if (location.protocol !== 'https:' || !Links.url(item.pixel)) return
+  el.dataset.pixel = item.pixel
+  impressions.observe(el)
 }
-$('.prev').onclick=()=>banner(slide-1)
-$('.next').onclick=()=>banner(slide+1)
-$('#feature').onclick=()=>show(banners[slide][3])
-$('#favorites').onclick=()=>show(mode==='お気に入り'?'':'お気に入り')
-$('form').onsubmit=e=>{e.preventDefault();show('検索結果')}
-$('input').onsearch=()=>{if(!$('input').value)show('')}
-$('#all').onclick=()=>show(mode?'':'すべて')
-function show(next,scroll=true){
- mode=next
- if(mode!=='検索結果')$('input').value=''
- const query=$('input').value.trim().normalize('NFKC').toLowerCase().split(/\s+/)
- const fav=mode==='お気に入り'
- $('#favorites').classList.toggle('active',fav)
- Array.from($('nav').children).forEach((b,i)=>b.classList.toggle('active',cats[i]===(mode||'すべて')))
- $('h2').textContent=mode==='すべて'?'すべての商品':mode||'おすすめ商品'
- $('#all').firstChild.textContent=mode?'おすすめに戻る ':'すべて見る '
- const grid=$('#grid')
- grid.replaceChildren()
- products.forEach(([src,cat,title,desc])=>{
-  if(fav?!saved.has(src):mode==='検索結果'?!query.every(q=>(cat+title+desc).normalize('NFKC').toLowerCase().includes(q)):mode&&mode!=='すべて'&&mode!==cat)return
-  const card=document.createElement('div')
-  card.innerHTML='<button class="product"><img alt=""><small></small><strong></strong></button><button class="heart">'+icon('heart')+'</button>'
-  const [open,heart]=card.children
-  open.children[0].src='images/'+src
-  open.children[1].textContent=cat
-  open.children[2].textContent=title
-  heart.ariaLabel=title+'のお気に入り'
-  heart.ariaPressed=String(saved.has(src))
-  heart.onclick=()=>{
-   if(saved.has(src))saved.delete(src)
-   else saved.add(src)
-   try{localStorage.yuushouShopping=JSON.stringify([...saved])}catch{}
-   if(fav)show(mode,false)
-   else heart.ariaPressed=String(saved.has(src))
+function imageFor(item, css, fallback) {
+  const frame = node('span', css)
+  frame.append(fallback)
+  if (Links.image(item.image)) {
+    const img = new Image()
+    img.alt = item.title
+    img.onerror = () => { img.remove(); fallback.hidden = false }
+    img.loading = 'lazy'
+    fallback.hidden = true
+    img.src = item.image
+    frame.append(img)
   }
-  open.onclick=()=>{
-   $('dialog img').src='images/'+src
-   $('dialog small').textContent=cat
-   $('h3').textContent=title
-   $('dialog p').textContent=desc
-   $('dialog').showModal()
-  }
-  grid.append(card)
- })
- if(!products.length && !mode){grid.innerHTML='<div class="empty">商品はただいま準備中です。</div>'}
- if(!grid.children.length)grid.textContent=fav?'お気に入りの商品はありません。':'該当する商品はありません。'
- lucide.createIcons()
- if(scroll)$('#list').scrollIntoView()
+  return frame
 }
-$('dialog button').onclick=()=>$('dialog').close()
-if(banners.length) banner(0)
-else { $("#hero").hidden=true; $("#dots").hidden=true }
-if(banners.length<2) document.querySelectorAll(".prev,.next,#dots").forEach(el=>el.hidden=true)
-show('',false)
+function renderAd(slot, items, index = 0) {
+  const block = $('#' + slot + '-ads')
+  const old = block.querySelector('a')
+  if (old) impressions.unobserve(old)
+  block.replaceChildren()
+  block.hidden = items.length === 0
+  if (block.hidden) return
+  const ad = items[index]
+  const controls = node('div','ad-controls')
+  controls.append(node('small', 'ad-tag', '広告'))
+  if (items.length > 1) {
+    const step = offset => renderAd(slot, items, (index + offset + items.length) % items.length)
+    const prev = btn('', () => step(-1))
+    const next = btn('', () => step(1))
+    prev.ariaLabel = '前の広告'
+    next.ariaLabel = '次の広告'
+    prev.append(icon('chevron-left'))
+    next.append(icon('chevron-right'))
+    controls.append(prev, node('span', '', (index + 1) + ' / ' + items.length), next)
+  }
+  const link = affiliateLink(ad)
+  link.ariaLabel = '広告 ' + ad.title + '（別タブで開く）'
+  const text = node('strong', '', ad.title)
+  text.append(icon('external-link'))
+  link.append(imageFor(ad, 'banner', text))
+  block.append(controls, link)
+  observe(link, ad)
+  drawIcons()
+}
+function productImage(p) {
+  const bg = node('span', 'placeholder')
+  bg.append(icon(departments.get(p.category)?.icon || 'package'))
+  return imageFor(p, 'photo', bg)
+}
+function showProduct(p) {
+  $('#suggestions').hidden = true
+  const box = node('article')
+  const title = node('h2', '', p.title)
+  title.id = 'product-title'
+  const link = affiliateLink(p)
+  link.className = 'primary'
+  link.append('掲載先を見る', icon('external-link'))
+  box.append(node('small', 'ad-tag', '広告'), node('p', 'meta', [p.category, p.sub, p.brand].filter(Boolean).join(' / ')),
+    title, node('p', 'description', p.description), link, node('small', 'note', '外部サイトが新しいタブで開きます。'))
+  $('#info').replaceChildren(productImage(p), box)
+  $('#detail').showModal()
+  drawIcons()
+}
+function productCard(p) {
+  const card = node('article','card')
+  const button = btn('', () => showProduct(p), 'product')
+  button.append(productImage(p), node('small','meta',p.brand || p.sub || p.category), node('strong','',p.title))
+  const heart = btn('', () => {
+    if (favorites.has(p.id)) favorites.delete(p.id)
+    else favorites.add(p.id)
+    try { localStorage.yuushouShopping = JSON.stringify([...favorites]) } catch {}
+    heart.ariaPressed = String(favorites.has(p.id))
+    if (state.fav) listProducts()
+  }, 'heart')
+  heart.append(icon('heart'))
+  heart.ariaLabel = p.title + 'のお気に入り'
+  heart.ariaPressed = String(favorites.has(p.id))
+  const link = affiliateLink(p)
+  link.append('掲載先へ',icon('external-link'))
+  link.ariaLabel = p.title + 'の掲載先へ（広告・別タブ）'
+  card.append(button, heart, node('small','ad-tag','広告'), link)
+  observe(card, p)
+  return card
+}
+function appendProducts() {
+  const grid = $('#grid')
+  const offset = grid.childElementCount
+  for (const p of results.slice(offset, offset + pageSize)) grid.append(productCard(p))
+  $('#more').hidden = grid.childElementCount >= results.length
+  drawIcons()
+}
+function listProducts() {
+  const {cat, sub, q, fav, home} = state
+  const grid = $('#grid')
+  grid.querySelectorAll('[data-pixel]').forEach(el => impressions.unobserve(el))
+  grid.replaceChildren()
+  results = products.filter(p => (!fav || favorites.has(p.id)) && (!cat || cat === p.category) && (!sub || sub === p.sub) && productMatches(p, q))
+  if ($('#sort').value === 'title') results.sort((a,b) => a.title.localeCompare(b.title,'ja'))
+  if ($('#sort').value === 'recent') results.sort((a,b) => b.created - a.created)
+  $('#sort').hidden = results.length < 2
+  $('#count').textContent = results.length ? results.length + '件の商品' : ''
+  if (!results.length) {
+    const message = home ? '商品はただいま準備中です。' : fav && !favorites.size ? 'お気に入りはまだありません。' :
+      q ? '条件に一致する商品がありません。' : 'この条件の商品はただいま準備中です。'
+    const empty = node('div', 'empty', message)
+    empty.prepend(icon(fav ? 'heart' : q ? 'search' : 'package-open'))
+    if (!home) empty.append(btn('ホームに戻る', () => navigate(), 'secondary'))
+    grid.append(empty)
+  }
+  appendProducts()
+}
+function render() {
+  closeOverlays()
+  state = readState()
+  const {cat, sub, q, fav, home} = state
+  const c = departments.get(cat)
+  $('#scope').value = cat
+  $('#query').value = q
+  $('#favorites').ariaPressed = String(fav)
+  for (const link of document.querySelectorAll('nav [data-cat]')) link.classList.toggle('active', link.dataset.cat === cat)
+  const top = home ? banners.filter(b => b.slot === 'top') : []
+  $('#guide').hidden = !home || !!top.length
+  $('#departments').hidden = !home
+  renderAd('top',top)
+  for (const slot of ['middle','bottom']) renderAd(slot, banners.filter(b => b.slot === slot))
+  $('#disclosure').hidden = !products.length && !banners.length
+  $('#heading').textContent = fav ? 'お気に入り' : q ? '「' + q + '」の検索結果' : sub || cat || 'おすすめ商品'
+  $('#crumbs').replaceChildren()
+  if (!home) {
+    $('#crumbs').append(btn('ホーム', () => navigate()), icon('chevron-right'), btn('カテゴリー一覧', openDirectory))
+    if (cat) $('#crumbs').append(icon('chevron-right'), btn(cat, () => pickCategory(c)))
+  }
+  const chips = $('#chips')
+  chips.replaceChildren()
+  if (cat) {
+    for (const s of ['',...c.subs]) {
+      const b = btn(s || 'すべて', () => navigate({...state, sub:s}), 'chip')
+      b.ariaPressed = String(s === sub)
+      chips.append(b)
+    }
+  }
+  if (q) chips.prepend(btn('検索を解除 ×', () => navigate({...state, q:''}), 'chip'))
+  const related = $('#matches')
+  related.replaceChildren()
+  if (q && !cat && !fav) {
+    for (const d of categories.filter(d => categoryMatches(d, q)).slice(0,6)) {
+      related.append(btn(d.name, () => navigate({cat:d.name,q}), 'chip'))
+    }
+  }
+  $('#sort').value = 'featured'
+  listProducts()
+}
+setupNavigation()
+render()

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>掲載データの編集 | Yuushou-dct-corporation Shopping</title>
+  <link rel="stylesheet" href="editor.css">
+  <script defer src="../categories.js"></script>
+  <script defer src="../links.js"></script>
+  <script defer src="../data.js"></script>
+  <script defer src="editor.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap row">
+      <div class="identity"><small>Yuushou-dct-corporation</small>Shopping <span>掲載データの編集</span></div>
+      <div class="actions">
+        <button id="load">読み込む</button>
+        <input id="file" type="file" accept=".js,.json" hidden>
+        <button id="copy">データをコピー</button>
+        <button id="download" class="primary">data.js を保存</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <strong>リンクを登録して、カタログを更新</strong>
+      <p>① リンクや広告タグを貼り付ける　 ② 一覧に追加する　 ③ data.js を保存して差し替える</p>
+      <p>この画面での編集はお使いの端末内だけに反映されます。GitHubへの送信やサイトの公開は行いません。</p>
+      <details>
+        <summary>既存データの編集・GitHubへの保存手順</summary>
+        <ol>
+          <li>前回の続きは「読み込む」で最新の data.js を選択してください。読み込むと一覧全体が入れ替わります。</li>
+          <li>編集後は「data.js を保存」でファイルをダウンロードし、手元の shopping/data.js を置き換えます。shopping/index.html を開き直して確認できます。</li>
+          <li>GitHubには「データをコピー」して、<a href="https://github.com/yuushou-dct/yuushou-dct.github.io/edit/shopping-catalog/shopping/data.js" target="_blank" rel="noopener">開発ブランチの data.js 編集画面</a>で全文を置き換えます。保存先が shopping-catalog であることを確認してコミットしてください。main には反映しません。</li>
+        </ol>
+        <p>リポジトリ内のコードは誰でも閲覧できます。ログイン情報や秘密鍵は入力しないでください。</p>
+      </details>
+    </div>
+    <div id="draft" hidden>この端末に前回の編集内容があります。 <button id="restore">復元する</button> <button id="dismiss">破棄する</button></div>
+    <p id="status" role="status"></p>
+    <div class="columns">
+      <section>
+        <div class="row"><h1 id="form-title">新しく登録</h1><button id="reset">入力クリア</button></div>
+        <div class="tabs"><button id="products" aria-pressed="true">商品リンク</button><button id="banners" aria-pressed="false">広告バナー</button></div>
+        <form id="entry" autocomplete="off">
+          <label for="paste">リンク・広告タグの貼り付け</label>
+          <textarea id="paste" rows="3" placeholder="A8.net、トラフィックゲートなどの HTTPS リンク、または広告 HTML を1件貼り付けてください"></textarea>
+          <div class="row"><small>通常のテキスト・画像リンクに対応</small><button type="button" id="extract">自動入力</button></div>
+          <div role="alert" id="parse-result"></div>
+          <p class="hint">素材の加工が許可された広告のみご利用ください。スクリプトや iframe は使えません。</p>
+          <label for="title" id="title-label">商品名</label>
+          <input id="title" required placeholder="表示する名前">
+          <div id="product-fields">
+            <div class="pair">
+              <div><label for="category">カテゴリー</label><select id="category" required><option value="">選択してください</option></select></div>
+              <div><label for="sub">小分類 <em>任意</em></label><select id="sub"></select></div>
+            </div>
+            <details id="extra">
+              <summary>ブランド・紹介文・検索キーワード</summary>
+              <label for="brand">ブランド</label><input id="brand">
+              <label for="description">紹介文</label><textarea id="description" rows="3"></textarea>
+              <label for="keywords">検索キーワード</label><input id="keywords" placeholder="例：イヤホン ワイヤレス Bluetooth">
+            </details>
+          </div>
+          <div id="banner-fields" hidden>
+            <label for="slot">広告の表示位置</label>
+            <select id="slot">
+              <option value="top">トップ（ホームのメイン画像と交代）</option>
+              <option value="middle">商品一覧の上</option>
+              <option value="bottom">商品一覧の下</option>
+            </select>
+            <p class="hint">画像がない場合は、名前をテキスト広告として表示します。</p>
+          </div>
+          <label for="url">リンク先 URL</label><input required id="url" type="url" placeholder="https://...">
+          <label for="image">画像 URL またはパス <em>任意</em></label>
+          <input id="image" placeholder="https://... または images/item.jpg">
+          <div id="preview-box" hidden>
+            <button type="button" id="preview">画像を読み込んで確認</button>
+            <small>外部画像は提供元へ通信します。</small>
+            <img id="photo" alt="画像プレビュー" hidden>
+          </div>
+          <details id="tracking">
+            <summary>計測用の画像 URL <span id="pixel-status"></span></summary>
+            <label for="pixel">1×1 の計測画像 <em>任意</em></label>
+            <input id="pixel" type="url" placeholder="https://...">
+            <small>広告タグに含まれている場合は自動で設定します。</small>
+          </details>
+          <label class="check"><input type="checkbox" id="enabled" checked>カタログに表示する</label>
+          <div role="alert" id="error"></div>
+          <button type="submit" id="save" class="primary">一覧に追加</button>
+        </form>
+      </section>
+      <section>
+        <div class="row"><h2>掲載一覧</h2><small id="counts"></small></div>
+        <input id="filter" type="search" placeholder="名前・カテゴリー・広告枠で絞り込み" aria-label="登録済みの項目を絞り込み">
+        <p class="hint">上から順に表示します。同じ枠のバナーは矢印で切り替えられます。</p>
+        <div id="entries"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

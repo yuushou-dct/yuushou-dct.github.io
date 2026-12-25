@@ -44,6 +44,7 @@ const Updates = (() => {
     item.refresh = config
   }
   function source(item) {
+    if (item.a8Html || Links.isA8(item.url)) return ''
     return Suggestions.destination(item.refresh?.lookupUrl || item.url)
   }
   function skip(item,reason) {
@@ -157,7 +158,7 @@ const Updates = (() => {
     products.forEach((item,index) => {
       const url = source(item)
       if (!url) {
-        reports[index] = skip(item,'編集から情報取得用の商品ページURLを設定してください')
+        reports[index] = skip(item,item.a8Html || Links.isA8(item.url) ? 'A8.net素材は自動取得対象外です。提携状況と商品情報を確認してください' : '編集から情報取得用の商品ページURLを設定してください')
         progress(++completed)
         return
       }

@@ -51,6 +51,13 @@
         </div>
         <p>全件保存には非表示の項目を含みます。手元のバックアップ専用です。GitHubには「GitHubへ」で表示分だけをコピーしてください。</p>
       </details>
+      <details>
+        <summary>A8.netの商品をまとめて追加</summary>
+        <p>提携中で掲載先・商品リンク・画像・表示条件を確認済みの商品のみ、専用JSONから下書きに追加します。広告主サイトへの通信はありません。</p>
+        <label for="a8-file">確認済みの商品ファイルを選ぶ</label>
+        <input id="a8-file" type="file" accept=".json,application/json">
+        <p id="a8-report" role="status"></p>
+      </details>
     </div>
     <div id="draft" hidden>この端末に前回の編集内容があります。 <button id="restore">復元する</button> <button id="dismiss">破棄する</button></div>
     <p id="status" role="status"></p>
@@ -60,10 +67,16 @@
         <div class="tabs"><button id="products" aria-pressed="true">商品リンク</button><button id="banners" aria-pressed="false">広告バナー</button></div>
         <form id="entry" autocomplete="off">
           <label for="paste" id="paste-label">商品リンクを貼り付けて自動入力</label>
-          <p class="hint" id="auto-hint">公開された商品ページから、商品名・価格・紹介文を読み取ります。スマホで共有した商品名付きのURLにも対応しています。</p>
+          <p class="hint" id="auto-hint">取得が許可された商品ページを指定してください。A8.netは公式広告コード内の情報だけを使います。通常の商品ページから、商品名・価格・紹介文を読み取ります。スマホで共有した商品名付きのURLにも対応しています。</p>
           <textarea id="paste" rows="2" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="商品URL、A8.net・トラフィックゲートなどの広告タグを1件貼り付け"></textarea>
           <div class="row"><small>加工が許可された素材をご利用ください。</small><button type="button" id="extract">再読み取り</button></div>
           <div role="status" id="parse-result"></div>
+          <div id="a8-check" hidden>
+            <label for="a8-site">A8.netで掲載を許可されたカタログURL</label>
+            <input type="url" id="a8-site" placeholder="https://example.jp/shopping/" autocapitalize="off">
+            <label class="check"><input type="checkbox" id="a8-approved">提携中で、掲載先・素材・商品情報の掲載条件を確認済み</label>
+            <small>公式コードを保持します。変更する場合はタグ全体を貼り直してください。プレビューと一括更新では外部通信しません。</small>
+          </div>
           <details id="alternate">
             <summary>広告リンクから読み取れないとき</summary>
             <label for="lookup-url">情報取得用の商品ページURL</label>

@@ -184,3 +184,6 @@ dialog p{overflow-wrap:anywhere;margin:10px 0}
   #update-products{font-size:12px;gap:4px;padding:7px}
   .update-panel strong{font-size:13px}
 }
+#a8-report{white-space:pre-wrap;overflow-wrap:anywhere;max-height:16em;overflow:auto}
+#a8-check{background:#fff5e9;padding:2px 14px 12px;border-radius:10px;margin-top:12px}
+input[readonly]{background:#f2f4f7;color:#525d70}

@@ -321,3 +321,12 @@ footer button{font-size:13px}
 @media(prefers-reduced-motion:reduce){
   *,*:before,*:after{transition:none!important}
 }
+
+/* Keep supplied A8 ads at their original size, separate from card buttons. */
+#a8-disclosure{font-size:13px;color:var(--muted);margin-bottom:12px}
+#a8-disclosure summary{cursor:pointer}
+.a8-placement{overflow:auto;max-width:100%;min-height:48px;text-align:center;background:#f6f7f9;border-radius:12px;font-size:13px;color:var(--muted)}
+.a8-placement a,.ads .a8-placement a{display:inline-block;width:auto;min-height:0;margin:0;text-decoration:underline;color:var(--link)}
+.a8-card .a8-placement,#detail .a8-placement{margin-top:56px}
+.a8-card{min-width:0}
+.a8-more{display:block;color:var(--link);font-size:13px;margin-top:8px}

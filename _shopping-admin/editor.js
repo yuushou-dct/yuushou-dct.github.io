@@ -181,7 +181,39 @@ async function readProduct(url,link) {
     }
   }
 }
+function a8Mode(active) {
+  $('a8-check').hidden = !active
+  $('a8-approved').checked = false
+  $('a8-site').required = $('a8-approved').required = active
+  $('a8-site').disabled = !active
+  $('alternate').hidden = active || type !== 'products'
+  for (const key of ['url','image','pixel']) $(key).readOnly = active
+  $('preview').disabled = active
+  if (active) $('lookup-url').value = ''
+}
+
+// 比較用にのみ転送先を正規化。広告のURL自体は変更しない。
+function productKey(item) {
+  const u = new URL(Suggestions.destination(item.url) || item.url)
+  u.hash = ''
+  for (const key of [...u.searchParams.keys()]) {
+    if (/^(utm_.*|gclid|fbclid)$/i.test(key)) u.searchParams.delete(key)
+  }
+  u.searchParams.sort()
+  return u.href
+}
+function checkDuplicate(item, entries, exclude) {
+  const key = productKey(item)
+  const duplicate = entries.find(other => other !== exclude &&
+    (other.url === item.url || productKey(other) === key))
+  if (duplicate) throw new Error('登録済みの商品と重複しています（' + duplicate.title + '）。')
+}
+
 function scheduleLookup(link,retry = false) {
+  if (Links.isA8(link.url)) {
+    message('parse-result','A8.netの広告コードから読み取りました。商品名・価格・分類を確認してください。')
+    return
+  }
   const override = $('lookup-url').value.trim()
   const source = Suggestions.destination(override || link.url)
   if (!source) {
@@ -209,8 +241,12 @@ function extract(retry = false) {
       link = type === 'products' && Suggestions.shared(raw)
       if (!link) throw err
     }
+    if (Links.isA8(link.url) && !link.a8Html) throw new Error('A8.netはリンク単体でなく公式広告コード全体が必要です。')
     const changedLink = currentLink?.url !== link.url || lastPaste !== raw
     if (changedLink) {
+      a8Mode(!!link.a8Html)
+      if (currentLink?.a8Html && !link.a8Html) $('image').value = ''
+      if (link.a8Html) $('image').value = link.image
       pageMetadata = null
       $('lookup-url').value = ''
       $('alternate').open = false
@@ -286,7 +322,13 @@ function setForm(nextType, item = null) {
   }
   clearPriceError()
   updateMedia()
-  lastPaste = ''
+  a8Mode(!!item?.a8Html)
+  if (item?.a8Html) {
+    $('paste').value = item.a8Html
+    $('a8-site').value = item.a8Site
+    currentLink = Links.parse(item.a8Html)
+  }
+  lastPaste = $('paste').value
   dirty = false
   message('error','')
   message('parse-result','')
@@ -306,6 +348,7 @@ function setPrice(item, value) {
   item.price = amount
 }
 function validate(item, kind) {
+  if (item.a8Html || Links.isA8(item.url)) Links.verifiedCreative(item)
   if (!item.title?.trim()) throw new Error('名前を入力してください。')
   if (!Links.url(item.url)) throw new Error('リンク先は https:// から始まる URL にしてください。')
   if (item.image && !Links.image(item.image)) throw new Error('画像には HTTPS の URL または images/ファイル名.jpg などを指定してください。')
@@ -396,7 +439,15 @@ $('entry').onsubmit = event => {
       manual:protectedFields, adImage:!!currentLink?.image
     })
   }
-  try { validate(item,type) } catch (e) { message('error',e.message,true); return }
+  try {
+    if (Links.isA8(item.url)) {
+      if (!$('a8-approved').checked) throw new Error('A8.netの提携と掲載条件を確認してください。')
+      item.a8Html = $('paste').value
+      item.a8Site = $('a8-site').value.trim()
+    }
+    validate(item,type)
+    if (type === 'products') checkDuplicate(item,data.products,editing)
+  } catch (e) { message('error',e.message,true); return }
   if (editing) data[type][data[type].indexOf(editing)] = item
   else data[type].unshift(item)
   $('filter').value = ''
@@ -496,7 +547,12 @@ function parseData(source) {
       ids.add(raw.id)
       const item = {id:raw.id, created:Number(raw.created) || 0, enabled:raw.enabled !== false}
       for (const field of fields[kind]) item[field] = String(raw[field] ?? '').trim()
+      if (raw.a8Html) {
+        item.a8Html = raw.a8Html
+        item.a8Site = raw.a8Site
+      }
       if (kind === 'products') {
+        if (item.a8Html) checkDuplicate(item,result.products)
         setPrice(item,raw.price)
         if (raw.refresh) {
           item.refresh = Updates.settings(raw.refresh)
@@ -568,8 +624,17 @@ $('price').oninput = clearPriceError
 $('category').onchange = fillSubs
 $('paste').oninput = () => {
   if ($('paste').value.trim()) extract()
-  else cancelLookup()
+  else {
+    cancelLookup()
+    if (currentLink?.a8Html) {
+      a8Mode(false)
+      $('url').value = $('image').value = $('pixel').value = lastPaste = ''
+      currentLink = null
+      updateMedia()
+    }
+  }
 }
+$('a8-site').oninput = () => { $('a8-approved').checked = false }
 $('extract').onclick = () => extract(true)
 $('url').oninput = () => {
   $('paste').value = lastPaste = ''
@@ -616,6 +681,57 @@ for (const kind of types) $(kind).onclick = () => {
     extract()
   }
 }
+// A8の公式コードと掲載可否を確認済みの行だけを端末内の下書きに追加。
+function importA8(rows) {
+  if (!Array.isArray(rows) || !rows.length) throw new Error('商品データをJSONの配列で指定してください。')
+  const accepted = [], errors = [], companies = new Set()
+  const known = new Set(data.products.map(productKey))
+  const urls = new Set(data.products.map(item => item.url))
+  for (const [index,row] of rows.entries()) {
+    try {
+      if (!row || row.approved !== true) throw new Error('提携・掲載条件の確認待ち')
+      if (typeof row.company !== 'string' || !row.company.trim()) throw new Error('会社名なし')
+      const ad = Links.parse(row.html)
+      if (!ad.a8Html || !ad.image) throw new Error('A8.netの商品画像付き公式コードが必要です')
+      if (['title','brand','category','sub','description'].some(field => row[field] != null && typeof row[field] !== 'string')) {
+        throw new Error('商品名・ブランド・分類・説明は文字列を指定してください')
+      }
+      const info = Suggestions.from({title:row.title || ad.title})
+      const item = {id:crypto.randomUUID(), created:Date.now(), enabled:true,
+        a8Site:row.site, a8Html:ad.a8Html, url:ad.url, pixel:ad.pixel, image:ad.image,
+        title:String(row.title || info.title || '').trim(), category:row.category || info.category,
+        sub:row.sub || (row.category && row.category !== info.category ? '' : info.sub),
+        description:String(row.description || ''), brand:String(row.brand || ''), keywords:''}
+      setPrice(item,row.price)
+      validate(item,'products')
+      const key = productKey(item)
+      if (known.has(key) || urls.has(item.url)) throw new Error('商品URLまたは広告リンクの重複')
+      known.add(key)
+      urls.add(item.url)
+      companies.add(row.company.normalize('NFKC').trim())
+      accepted.push(item)
+    } catch (err) {
+      errors.push((index + 1) + '件目　' + err.message)
+    }
+  }
+  if (accepted.length) {
+    data.products = accepted.concat(data.products)
+    $('filter').value = ''
+    changed('A8.netの商品を下書きに追加しました。')
+  }
+  $('a8-report').textContent = [companies.size + '社・' + accepted.length + '商品を追加、未登録 ' + errors.length + '件',...errors].join('\n')
+}
+$('a8-file').onchange = async event => {
+  const file = event.target.files[0]
+  event.target.value = ''
+  if (!file || !checkDraft()) return
+  try {
+    const rows = JSON.parse(await file.text())
+    if (dirty || editing || !checkDraft()) throw new Error('編集中の内容を保存してから取り込んでください。')
+    importA8(rows)
+  } catch (e) { $('a8-report').textContent = '読み込み失敗　' + e.message }
+}
+
 $('reset').onclick = () => { if (canLeave()) setForm(type) }
 $('restore').onclick = () => {
   let previousBase
@@ -803,7 +919,7 @@ const frame = $('viewer').querySelector('iframe')
 $('view').hidden = location.protocol === 'file:' && !document.getElementById('embedded-shop')
 $('view').onclick = () => {
   if (!exportData()) return
-  const remoteImages = types.some(t => data[t].some(item => item.enabled && Links.url(item.image)))
+  const remoteImages = types.some(t => data[t].some(item => item.enabled && !item.a8Html && Links.url(item.image)))
   if (remoteImages && !confirm('外部の広告画像を配信元から読み込んでプレビューしますか？')) return
   frame.catalogPreview = visibleItems(data)
   if ($('embedded-shop')) frame.srcdoc = $('embedded-shop').value

@@ -1,4 +1,3 @@
-// 掲載データには広告 HTML 自体を保存せず、下記の文字列だけを使う。
 const Links = (() => {
   function url(value) {
     if (typeof value !== 'string') return ''
@@ -18,6 +17,63 @@ const Links = (() => {
     const s = value.trim()
     const local = /^images\/[\p{L}\p{N}][\p{L}\p{N}\p{M} _・().-]*\.(?:jpe?g|png|gif|webp|avif)$/iu
     return local.test(s) ? s : url(s)
+  }
+
+  function isA8(value) {
+    return !!url(value) && /(^|\.)a8\.net\.?$/i.test(new URL(value).hostname)
+  }
+
+  // A8広告はテンプレート内で検証し、公開時に同じノードを一度だけ挿入する。
+  function creative(html) {
+    const reject = () => { throw new Error('未対応のA8.net素材です。公式のHTTPS画像・テキスト広告コードを1件そのまま貼り付けてください。') }
+    if (typeof html !== 'string' || html.length > 32768 || !html.trim().startsWith('<')) reject()
+    const template = document.createElement('template')
+    template.innerHTML = html
+    const fragment = template.content
+    const [a,pixel] = fragment.children
+    if (!a?.matches('a') || fragment.children.length > 2 || a.childElementCount > 1 ||
+        (pixel && !pixel.matches('img')) || (a.firstElementChild && !a.firstElementChild.matches('img'))) reject()
+    for (const n of fragment.childNodes) {
+      if (n !== a && n !== pixel && (n.nodeType !== 3 || n.textContent.trim())) reject()
+    }
+    for (const el of fragment.querySelectorAll('*')) {
+      const allowed = el === a ? ['href','rel','target','title'] : ['src','width','height','alt','border','title']
+      if (el.getAttributeNames().some(k => !allowed.includes(k))) reject()
+      if (el !== a) {
+        if (!url(el.getAttribute('src'))) reject()
+        for (const key of ['width','height']) {
+          if (el.hasAttribute(key) && !/^[1-9]\d{0,3}$/.test(el.getAttribute(key))) reject()
+        }
+      }
+    }
+    const href = url(a.getAttribute('href'))
+    if (!href || (a.target && !['_blank','_self'].includes(a.target))) reject()
+    const dest = new URL(href)
+    const mat = dest.searchParams.get('a8mat')
+    if (dest.host !== 'px.a8.net' || dest.pathname !== '/svt/ejp' || !mat ||
+        dest.searchParams.getAll('a8mat').length !== 1) reject()
+    const redirects = dest.searchParams.getAll('a8ejpredirect')
+    if (redirects.length > 1 || (redirects.length && !url(redirects[0]))) reject()
+    if (pixel) {
+      const beacon = new URL(pixel.getAttribute('src'))
+      if (!isA8(beacon.href) || beacon.pathname !== '/0.gif' || beacon.searchParams.get('a8mat') !== mat ||
+          pixel.getAttribute('width') !== '1' || pixel.getAttribute('height') !== '1') reject()
+    }
+    const img = a.firstElementChild
+    if (img ? (img.getAttribute('width') === '1' || img.getAttribute('height') === '1') : !a.textContent.trim()) reject()
+    return {fragment, url:href, image:img?.getAttribute('src') || '', pixel:pixel?.getAttribute('src') || '',
+      title:a.textContent.trim() || img?.alt.trim() || a.title.trim(), a8Html:html}
+  }
+
+  function verifiedCreative(item) {
+    const ad = creative(item.a8Html)
+    if (ad.url !== item.url || ad.image !== (item.image || '') || ad.pixel !== (item.pixel || '')) {
+      throw new Error('A8.netの広告リンク・画像・計測タグは変更できません。公式コードを再入力してください。')
+    }
+    if (!url(item.a8Site) || !item.a8Site.endsWith('/') || /[?#]/.test(item.a8Site)) {
+      throw new Error('掲載を許可されたカタログのURLを末尾の / まで入力してください。')
+    }
+    return ad.fragment
   }
 
   function parse(input) {
@@ -43,6 +99,7 @@ const Links = (() => {
     result.url = url(anchor.getAttribute('href'))
     if (!result.url) throw new Error('広告のリンク先には https:// の URL が必要です。')
 
+    if (isA8(result.url)) return creative(input)
     let alt = ''
     for (const img of fragment.querySelectorAll('img')) {
       const src = url(img.getAttribute('src'))
@@ -81,5 +138,5 @@ const Links = (() => {
     return amount === null ? '価格は掲載先で確認' : yen.format(amount) + '円'
   }
 
-  return { url, image, parse, price, priceText }
+  return { url, image, parse, price, priceText, isA8, verifiedCreative }
 })()

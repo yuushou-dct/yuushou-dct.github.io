@@ -108,9 +108,9 @@ const restoredConfig = settings({lookupUrl:url,fixed:true,productId:'  p  ',
 assert.deepEqual([...restoredConfig.managed],['image'])
 assert.equal(restoredConfig.productId,'p')
 assert.equal(restoredConfig.reference.length,256)
-assert.equal(source({url:ad,refresh:restoredConfig}),url)
+assert.equal(source({url:ad,refresh:restoredConfig}),'')
 assert.equal(source({url:ad}),'')
-assert.equal(source({url:ad + '&a8ejpredirect=' + encodeURIComponent(url)}),url)
+assert.equal(source({url:ad + '&a8ejpredirect=' + encodeURIComponent(url)}),'')
 
 async function testBatch() {
   const calls = [], progress = [], active = new Set()
@@ -138,6 +138,8 @@ async function testBatch() {
   assert.equal(reports[2].state,'check')
   assert.equal(reports[4].state,'check')
   assert.equal(reports[1].item.url,ad)
+  assert.match(reports[1].notes[0],/A8/)
+  assert.equal(reports[1].state,'check')
 
   let attempts = 0
   const aborted = await Updates.run([original,{...original,url:second}],async () => {

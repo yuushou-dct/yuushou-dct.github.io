@@ -3,9 +3,39 @@ const $ = selector => document.querySelector(selector)
 // The editor can supply its in-memory draft to a same-origin frame.
 const draftPreview = window.frameElement?.catalogPreview
 const source = draftPreview || catalog
-const products = source.products.filter(item => item.enabled !== false && item.title && Links.url(item.url))
+// Mount the original ad only on the reviewed catalog page. Never build a second
+// link or pixel from its fields. Reuse the same placement in the detail dialog.
+const placements = new WeakMap()
+const adObserver = new IntersectionObserver(entries => {
+  for (const {target,isIntersecting} of entries) {
+    if (!isIntersecting || !target.isConnected || !placements.has(target)) continue
+    adObserver.unobserve(target)
+    target.replaceChildren(placements.get(target))
+    placements.delete(target)
+  }
+})
+function a8Placement(item) {
+  const area = node('div','a8-placement')
+  const url = location.protocol === 'https:' ? new URL('.',location.href) : location
+  if (draftPreview || url.protocol !== 'https:' || url.href !== item.a8Site ||
+      !['','index.html'].includes(location.pathname.slice(url.pathname.length))) {
+    area.textContent = 'A8.net 広告（確認用・通信なし）'
+    return area
+  }
+  const fragment = Links.verifiedCreative(item)
+  placements.set(area,fragment)
+  adObserver.observe(area)
+  return area
+}
+function eligible(item) {
+  if (item.enabled === false || !item.title || !Links.url(item.url)) return false
+  if (!Links.isA8(item.url) && !item.a8Html) return true
+  try { return !!Links.verifiedCreative(item) } catch { return false }
+}
+
+const products = source.products.filter(eligible)
   .map(item => ({...item, price:Links.price(item.price)}))
-const banners = source.banners.filter(item => item.enabled !== false && item.title && Links.url(item.url))
+const banners = source.banners.filter(eligible)
 const departments = new Map(categories.map(c => [c.name, c]))
 let favorites = new Set()
 try { if (!draftPreview) favorites = new Set(JSON.parse(localStorage.yuushouShopping || '[]')) } catch {}
@@ -388,6 +418,7 @@ function renderAd(slot, items, index = 0) {
   const block = $('#' + slot + '-ads')
   const old = block.querySelector('a')
   if (old) impressions.unobserve(old)
+  block.querySelectorAll('.a8-placement').forEach(el => adObserver.unobserve(el))
   block.replaceChildren()
   block.hidden = items.length === 0
   if (block.hidden) return
@@ -404,6 +435,11 @@ function renderAd(slot, items, index = 0) {
     next.append(icon('chevron-right'))
     controls.append(prev, node('span', '', (index + 1) + ' / ' + items.length), next)
   }
+  if (ad.a8Html) {
+    block.append(controls,a8Placement(ad))
+    drawIcons()
+    return
+  }
   const link = affiliateLink(ad)
   link.ariaLabel = '広告 ' + ad.title + '（別タブで開く）'
   const text = node('strong', '', ad.title)
@@ -418,25 +454,43 @@ function productImage(p) {
   bg.append(icon(departments.get(p.category)?.icon || 'package'))
   return imageFor(p, 'photo', bg)
 }
-function showProduct(p) {
+function showProduct(p, placement) {
   $('#suggestions').hidden = true
   const box = node('article')
   const title = node('h2', '', p.title)
   title.id = 'product-title'
-  const link = affiliateLink(p)
-  link.className = 'primary'
-  link.append('掲載先を見る', icon('external-link'))
+  let link = node('span')
+  let photo
+  if (p.a8Html) {
+    const original = placement?.parentNode
+    photo = placement || a8Placement(p)
+    $('#detail').onclose = () => {
+      if (original?.isConnected) original.prepend(photo)
+      else {
+        adObserver.unobserve(photo)
+        photo.remove()
+      }
+    }
+  } else {
+    photo = productImage(p)
+    link = affiliateLink(p)
+    link.className = 'primary'
+    link.append('掲載先を見る', icon('external-link'))
+    $('#detail').onclose = null
+  }
   box.append(node('small', 'ad-tag', '広告'), node('p', 'meta', [p.category, p.sub, p.brand].filter(Boolean).join(' / ')),
     title, priceLabel(p), node('p', 'description', p.description), link,
     node('small', 'note', draftPreview ? 'プレビューでは外部サイトに移動しません。' : '最新の価格や送料は掲載先でご確認ください。'))
-  $('#info').replaceChildren(productImage(p), box)
+  $('#info').replaceChildren(photo, box)
   $('#detail').showModal()
   drawIcons()
 }
 function productCard(p) {
   const card = node('article','card')
-  const button = btn('', () => showProduct(p), 'product')
-  button.append(productImage(p), node('small','meta',p.brand || p.sub || p.category), node('strong','',p.title), priceLabel(p))
+  const placement = p.a8Html ? a8Placement(p) : null
+  const button = btn('', () => showProduct(p,placement), 'product')
+  if (!placement) button.append(productImage(p))
+  button.append(node('small','meta',p.brand || p.sub || p.category), node('strong','',p.title), priceLabel(p))
   const heart = btn('', () => {
     if (favorites.has(p.id)) favorites.delete(p.id)
     else favorites.add(p.id)
@@ -448,6 +502,12 @@ function productCard(p) {
   heart.append(icon('heart'))
   heart.ariaLabel = p.title + 'のお気に入り'
   heart.ariaPressed = String(favorites.has(p.id))
+  if (placement) {
+    card.classList.add('a8-card')
+    button.append(node('span','a8-more','商品詳細を見る'))
+    card.append(placement,button,heart,node('small','ad-tag','広告'))
+    return card
+  }
   const link = affiliateLink(p)
   link.append('掲載先へ',icon('external-link'))
   link.ariaLabel = p.title + 'の掲載先へ（広告・別タブ）'
@@ -465,6 +525,7 @@ function appendProducts() {
 function listProducts() {
   const {cat, sub, q, fav, home} = state
   const grid = $('#grid')
+  grid.querySelectorAll('.a8-placement').forEach(el => adObserver.unobserve(el))
   grid.querySelectorAll('[data-pixel]').forEach(el => impressions.unobserve(el))
   grid.replaceChildren()
   results = products.filter(p => (!fav || favorites.has(p.id)) && (!cat || cat === p.category) && (!sub || sub === p.sub) && productMatches(p, q))
@@ -509,6 +570,7 @@ function render(params) {
   }
   renderAd('top',top)
   for (const slot of ['middle','bottom']) renderAd(slot, banners.filter(b => b.slot === slot))
+  $('#a8-disclosure').hidden = ![...products,...banners].some(item => item.a8Html)
   $('#disclosure').hidden = !products.length && !banners.length
   $('#heading').textContent = fav ? 'お気に入り' : q ? '「' + q + '」の検索結果' : sub || cat || stories[state.scene]?.title || '商品一覧'
   $('#crumbs').replaceChildren()

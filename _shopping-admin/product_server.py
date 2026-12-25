@@ -14,7 +14,7 @@ import ssl
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import quote, unquote, urljoin, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urljoin, urlsplit
 
 from metadata import extract
 
@@ -96,10 +96,55 @@ def decode(raw, charset):
     return raw.decode('utf-8', 'replace')
 
 
-def lookup(url, proxy=None):
+def refresh_key(host, path):
+    # Fragments, a trailing slash and common marketing parameters do not change
+    # the item. Keep unknown query parameters (in particular IDs and variants).
+    route, _, query = path.partition('?')
+    params = tuple((k, v) for k, v in parse_qsl(query, keep_blank_values=True)
+                   if not k.lower().startswith('utm_')
+                   and k.lower() not in ('gclid', 'fbclid', 'yclid', 'msclkid', 'srsltid'))
+    return host.removeprefix('www.'), route.rstrip('/'), params
+
+
+def guard_redirect(key):
+    host, route, params = key
+    route = unquote(route).lower()
+    product_query = any(v and k.lower() in {'id','item','product','item_id','product_id','sku','variant'}
+                        for k, v in params)
+    if (re.match(r'^(?:login|auth|signin|captcha)\.', host)
+            or re.search(r'/(?:log[-_]?in|sign[-_]?in|auth|oauth|captcha|challenge|'
+                         r'errors?|404|410|not[-_]?found|ログイン)(?:[./_-]|$)', route)
+            or (not product_query and re.fullmatch(r'(?:/(?:ja|jp|en)(?:-jp)?)?'
+                                                   r'(?:/(?:index|home|top)(?:\.\w+)?)?', route))):
+        raise LookupError('商品ページ以外に転送されたため、掲載状況を確認できません。')
+
+
+def guard_wall(html, check_error):
+    # A challenge can be returned with HTTP 200, 404 or 410. Check the main
+    # headings rather than incidental login links in a shop's navigation.
+    headings = re.findall(r'<(?:title|h1)\b[^>]*>(.{0,500}?)</(?:title|h1)\s*>', html, re.I | re.S)
+    label = ' '.join(headings) if headings else html[:500]
+    if re.search(r'captcha|robot check|verify you are human|access denied|just a moment|'
+                 r'\b(?:log[ -]?in|sign[ -]?in|authentication required)\b|'
+                 r'ログイン|サインイン|画像認証|本人確認|ロボットではない|アクセスが拒否', label, re.I):
+        raise LookupError('認証が必要なため、掲載状況を確認できません。')
+    if check_error and re.search(r'\b(?:error|not found|404|410)\b|エラー|ページが見つかりません|'
+                                 r'トップページ|ホームページ', label, re.I):
+        raise LookupError('商品ページ以外に転送されたため、掲載状況を確認できません。')
+
+
+def lookup(url, proxy=None, refresh=False):
     deadline = time.monotonic() + 12
+    previous = None
+    redirected = False
     for _ in range(5):
         host, path = destination(url)
+        if refresh:
+            key = refresh_key(host, path)
+            if previous is not None and previous != key:
+                guard_redirect(key)
+                redirected = True
+            previous = key
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError
@@ -116,8 +161,9 @@ def lookup(url, proxy=None):
             if response.status in (301,302,303,307,308) and response.getheader('Location'):
                 url = urljoin(url, response.getheader('Location'))
                 continue
-            if (response.status != 200 or response.headers.get_content_type()
-                    not in ('text/html', 'application/xhtml+xml')):
+            missing = refresh and response.status in (404, 410)
+            if not missing and (response.status != 200 or response.headers.get_content_type()
+                                not in ('text/html', 'application/xhtml+xml')):
                 raise LookupError('商品ページを取得できません。直接の商品URLか手入力をお試しください。')
             parts, total = [], 0
             while total <= MAX_HTML:
@@ -134,10 +180,17 @@ def lookup(url, proxy=None):
             if len(raw) > MAX_HTML:
                 raise LookupError('ページの容量が大きいため、手入力してください。')
             html = decode(raw, response.headers.get_content_charset())
-            info = extract(html, url)
+            if refresh:
+                guard_wall(html, redirected and not missing)
+            info = {'availability':'missing'} if missing else extract(html, url)
             if not info:
                 raise LookupError('商品の情報が見つかりません。個別の商品ページを指定するか、手入力してください。')
-            return {'metadata': info, 'source': host}
+            result = {'metadata': info, 'source': host}
+            if missing:
+                result['status'] = response.status
+            if redirected:
+                result['redirected'] = True
+            return result
         finally:
             conn.close()
     raise LookupError('転送の少ない、直接の商品URLを指定してください。')
@@ -175,7 +228,7 @@ class Editor(BaseHTTPRequestHandler):
         if path in ('/shopping','/shopping/'):
             path = '/shopping/index.html'
         # No directory listing, source files, Git configuration or local drafts.
-        if not re.fullmatch(r'/(?:_shopping-admin/(?:editor\.(?:html|css|js)|suggestions\.js)'
+        if not re.fullmatch(r'/(?:_shopping-admin/(?:editor\.(?:html|css|js)|updates\.js|suggestions\.js)'
                             r'|shopping/(?:index\.html|style\.css|mark\.svg|(?:app|links|categories|icons|data)\.js'
                             r'|images/(?:feature/)?[^/]+\.(?i:jpe?g|png|gif|webp|avif)))', path):
             return self.respond(404,{})
@@ -206,7 +259,7 @@ class Editor(BaseHTTPRequestHandler):
             if not 0 < size <= 24576:
                 return self.respond(400, {})
             body = json.loads(self.rfile.read(size))
-            result = lookup(body.get('url'),self.server.proxy)
+            result = lookup(body.get('url'), self.server.proxy, refresh=body.get('refresh') is True)
         except LookupError as exc:
             return self.respond(422, {'error':str(exc)})
         except TimeoutError:

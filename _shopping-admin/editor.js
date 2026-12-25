@@ -16,7 +16,9 @@ let lastPaste = ''
 let base = JSON.stringify(data)
 let targetBranch = 'shopping-catalog'
 function visibleItems(list) {
-  return Object.fromEntries(types.map(kind => [kind,list[kind].filter(item => item.enabled !== false)]))
+  return Object.fromEntries(types.map(kind => [kind,list[kind]
+    .filter(item => item.enabled !== false)
+    .map(({refresh,...publicItem}) => publicItem)]))
 }
 function setTarget(branch) {
   targetBranch = branch
@@ -62,6 +64,7 @@ const protectedFields = new Set()
 let reading
 let timer
 let currentLink
+let pageMetadata
 const autoFilled = new Set()
 const revertButtons = [...document.querySelectorAll('[data-revert]')]
 let candidates = {}
@@ -155,6 +158,7 @@ async function readProduct(url,link) {
       return
     }
     const info = result.metadata
+    pageMetadata = info
     // Keep the ad asset and original URL, even if a separate source was used.
     const pasted = Suggestions.from(link)
     const page = Suggestions.from(info)
@@ -207,6 +211,7 @@ function extract(retry = false) {
     }
     const changedLink = currentLink?.url !== link.url || lastPaste !== raw
     if (changedLink) {
+      pageMetadata = null
       $('lookup-url').value = ''
       $('alternate').open = false
       $('url').value = link.url
@@ -251,6 +256,7 @@ function chooseType(nextType) {
 function setForm(nextType, item = null) {
   protectedFields.clear()
   currentLink = null
+  pageMetadata = null
   candidates = {}
   autoFilled.clear()
   $('alternate').open = false
@@ -267,7 +273,11 @@ function setForm(nextType, item = null) {
   fillSubs()
   if (item) {
     for (const field of fields[type]) $(field).value = item[field] || ''
-    if (product) $('price').value = item.price ?? ''
+    if (product) {
+      $('price').value = item.price ?? ''
+      $('fixed-price').checked = !!item.refresh?.fixed
+      $('lookup-url').value = item.refresh?.lookupUrl || ''
+    }
     $('enabled').checked = item.enabled !== false
     currentLink = {url:item.url,pixel:item.pixel}
     for (const field of Object.keys(labels)) {
@@ -368,12 +378,23 @@ $('entry').onsubmit = event => {
   }
   for (const field of fields[type]) item[field] = $(field).value.trim()
   if (type === 'products') {
+    const lookupUrl = $('lookup-url').value.trim()
+    if (lookupUrl && !Suggestions.destination(lookupUrl)) {
+      $('alternate').open = true
+      $('lookup-url').focus()
+      message('parse-result','情報取得用の商品ページURLを修正するか、空欄にしてください。',true)
+      return
+    }
     try { setPrice(item, $('price').value) } catch (e) {
       message('price-error', e.message, true)
       $('price').setAttribute('aria-invalid','true')
       $('price').focus()
       return
     }
+    item.refresh = Updates.record(item,editing,{
+      lookupUrl, fixed:$('fixed-price').checked, metadata:pageMetadata,
+      manual:protectedFields, adImage:!!currentLink?.image
+    })
   }
   try { validate(item,type) } catch (e) { message('error',e.message,true); return }
   if (editing) data[type][data[type].indexOf(editing)] = item
@@ -407,7 +428,8 @@ function renderList() {
       const row = document.createElement('article')
       if (editing === item) row.className = 'editing'
       const tag = document.createElement('span')
-      tag.textContent = label + (item.enabled === false ? '・非表示' : '')
+      const reason = Updates.reasons[item.refresh?.hidden]
+      tag.textContent = label + (item.enabled === false ? reason ? '・' + reason + 'で非表示' : '・非表示' : '')
       const title = document.createElement('strong')
       title.textContent = item.title
       const info = document.createElement('small')
@@ -430,6 +452,7 @@ function renderList() {
         action(item.enabled === false ? '表示する' : '非表示', () => {
           if (!checkDraft()) return
           item.enabled = item.enabled === false
+          if (item.refresh) delete item.refresh.hidden
           if (editing === item) $('enabled').checked = item.enabled
           changed('表示設定を変更しました。')
         }),
@@ -446,7 +469,7 @@ function renderList() {
       if (product) {
         const price = document.createElement('div')
         price.className = 'item-price'
-        price.textContent = Links.priceText(item.price)
+        price.textContent = Links.priceText(item.price) + (item.refresh?.fixed ? '（価格固定）' : '')
         row.append(price)
       }
       row.append(info,buttons)
@@ -473,7 +496,13 @@ function parseData(source) {
       ids.add(raw.id)
       const item = {id:raw.id, created:Number(raw.created) || 0, enabled:raw.enabled !== false}
       for (const field of fields[kind]) item[field] = String(raw[field] ?? '').trim()
-      if (kind === 'products') setPrice(item, raw.price)
+      if (kind === 'products') {
+        setPrice(item,raw.price)
+        if (raw.refresh) {
+          item.refresh = Updates.settings(raw.refresh)
+          if (item.enabled) delete item.refresh.hidden
+        }
+      }
       validate(item,kind)
       result[kind].push(item)
     }
@@ -549,10 +578,12 @@ $('url').oninput = () => {
   if (currentLink?.pixel && $('pixel').value === currentLink.pixel) $('pixel').value = ''
   $('lookup-url').value = ''
   currentLink = null
+  pageMetadata = null
   propose({})
   if (Links.url($('url').value)) extract()
 }
 $('lookup-url').oninput = () => {
+  pageMetadata = null
   if (!currentLink || type !== 'products') {
     message('parse-result','先に掲載するリンクを貼り付けてください。',true)
     return
@@ -666,7 +697,7 @@ async function readBranch() {
       })
       if (response.status === 404 && branch === 'main') continue
       if (!response.ok) throw new Error('GitHub ' + response.status)
-      const items = parseData(await response.text())
+      const items = visibleItems(parseData(await response.text()))
       return {branch,items,json:JSON.stringify(items)}
     }
   } finally {
@@ -695,6 +726,8 @@ $('sync').onclick = async () => {
     // Keep entries hidden locally across refreshes unless the ID exists on GitHub.
     const incoming = structuredClone(remote.items)
     const local = $('draft').hidden ? data : parseData(draft)
+    const previous = new Map(local.products.map(item => [item.id,item]))
+    for (const item of incoming.products) Updates.mergeLocal(item,previous.get(item.id))
     const ids = new Set(types.flatMap(kind => incoming[kind].map(item => item.id)))
     for (const kind of types) {
       incoming[kind].push(...local[kind].filter(item => item.enabled === false && !ids.has(item.id)))
@@ -772,7 +805,7 @@ $('view').onclick = () => {
   if (!exportData()) return
   const remoteImages = types.some(t => data[t].some(item => item.enabled && Links.url(item.image)))
   if (remoteImages && !confirm('外部の広告画像を配信元から読み込んでプレビューしますか？')) return
-  frame.catalogPreview = structuredClone(data)
+  frame.catalogPreview = visibleItems(data)
   if ($('embedded-shop')) frame.srcdoc = $('embedded-shop').value
   else frame.src = '../shopping/index.html'
   $('viewer').showModal()
@@ -781,4 +814,151 @@ $('viewer').onclose = () => {
   frame.removeAttribute('srcdoc')
   frame.removeAttribute('src')
   delete frame.catalogPreview
+}
+
+// One click checks the saved list. Only the final batch is applied, so cancellation
+// or a changed list never leaves partially updated products in the editor.
+async function lookupForUpdate(url,signal) {
+  const request = new AbortController()
+  const abort = () => request.abort()
+  signal.addEventListener('abort',abort,{once:true})
+  const timeout = setTimeout(abort,16000)
+  try {
+    const response = await fetch('./product-info',{
+      method:'POST', signal:request.signal, credentials:'same-origin',
+      headers:{'Content-Type':'application/json','X-Catalog-Editor':'lookup'},
+      body:JSON.stringify({url,refresh:true})
+    })
+    const result = await response.json()
+    return response.ok ? result : {error:result.error || '取得できませんでした'}
+  } finally {
+    clearTimeout(timeout)
+    signal.removeEventListener('abort',abort)
+  }
+}
+const refreshDialog = $('update-dialog')
+const changeLabels = {changed:'更新',hidden:'非表示',restored:'再表示',check:'要確認',unchanged:'変更なし'}
+let batch = null
+let undoBatch = null
+function renderReport(reports,previous) {
+  const modified = reports.filter(r => ['changed','hidden','restored'].includes(r.state))
+  const checks = reports.filter(r => r.state === 'check' || r.uncertain)
+  const summary = ['確認 ' + reports.length + '件']
+  for (const state of ['changed','hidden','restored']) {
+    const count = modified.filter(r => r.state === state).length
+    if (count) summary.push(changeLabels[state] + ' ' + count + '件')
+  }
+  if (!modified.length) summary.push('変更なし')
+  if (checks.length) summary.push('要確認 ' + checks.length + '件')
+  $('update-title').textContent = 'アップデート結果'
+  $('update-summary').textContent = summary.join('　')
+  $('update-note').textContent = modified.length
+    ? '下書きに反映しました。非表示の商品も管理用の一覧には残ります。'
+    : '価格や販売状況を確認できない項目は、前の情報を保持します。'
+  const list = $('update-list')
+  const changes = document.createDocumentFragment()
+  // Unchanged records without notices stay in the main list.
+  for (const {item,state,notes} of reports) {
+    if (!notes.length) continue
+    const row = document.createElement('div')
+    row.className = 'change-row'
+    const tag = document.createElement('b')
+    tag.dataset.state = state
+    tag.textContent = changeLabels[state]
+    const title = document.createElement('strong')
+    title.textContent = item.title
+    const info = document.createElement('span')
+    info.textContent = notes.join(' ／ ')
+    row.append(tag,title,info)
+    changes.append(row)
+  }
+  list.replaceChildren(changes)
+  list.scrollTop = 0
+  $('update-stop').textContent = '閉じる'
+  $('update-actions').hidden = false
+  $('undo-update').hidden = !modified.length
+  undoBatch = modified.length ? {before:previous,after:JSON.stringify(data.products)} : null
+  const time = new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})
+  message('update-status',time + '　' + summary.join('　'))
+  $('show-report').hidden = false
+}
+function stopBatch() {
+  if (batch) {
+    batch.abort()
+    message('update-status','更新を中止しました。商品情報は変更していません。')
+  }
+  refreshDialog.close()
+}
+$('update-stop').onclick = stopBatch
+refreshDialog.oncancel = e => { e.preventDefault(); stopBatch() }
+$('updated-list').onclick = () => {
+  refreshDialog.close()
+  $('filter').value = ''
+  renderList()
+  switchPanel('list')
+  $('list-panel').scrollIntoView({block:'start'})
+}
+$('show-report').onclick = () => {
+  $('undo-update').hidden = !undoBatch || undoBatch.after !== JSON.stringify(data.products) || dirty
+  refreshDialog.showModal()
+}
+$('undo-update').onclick = () => {
+  if (!undoBatch || undoBatch.after !== JSON.stringify(data.products) || dirty) return
+  data.products = undoBatch.before
+  undoBatch = null
+  refreshDialog.close()
+  $('show-report').hidden = true
+  setForm(type)
+  changed('アップデート前の一覧に戻しました。')
+  message('update-status','アップデートを取り消しました。')
+}
+$('update-products').onclick = async () => {
+  if (batch || !checkDraft()) return
+  if (dirty || $('sync').disabled) {
+    message('update-status',dirty ? '入力中の商品・バナーを一覧に反映するか、入力をクリアしてください。' : '読み込みが終わるまでお待ちください。',true)
+    return
+  }
+  if (!data.products.length) {
+    message('update-status','商品がまだありません。先に商品を一覧に追加してください。')
+    return
+  }
+  if (location.protocol === 'file:' || $('embedded-shop')) {
+    message('update-status','更新にはオンラインの本人用管理画面をお使いください。',true)
+    return
+  }
+  const before = data.products
+  const controller = new AbortController()
+  batch = controller
+  $('update-products').disabled = true
+  $('show-report').hidden = true
+  $('update-title').textContent = '商品情報を更新中'
+  $('update-stop').textContent = '中止'
+  $('update-actions').hidden = true
+  $('update-list').replaceChildren()
+  $('update-note').textContent = 'この画面を開いたままお待ちください。中止すると変更は残りません。'
+  $('update-progress').max = before.length
+  const progress = n => {
+    $('update-progress').value = n
+    $('update-summary').textContent = n + ' / ' + before.length + ' 件を確認'
+  }
+  progress(0)
+  refreshDialog.showModal()
+  try {
+    const reports = await Updates.run(before,lookupForUpdate,controller.signal,progress)
+    if (!reports || controller.signal.aborted) return
+    if (data.products !== before || dirty) throw new Error('List changed')
+    const after = reports.map(r => r.item)
+    if (JSON.stringify(after) !== JSON.stringify(before)) {
+      data.products = after
+      setForm(type)
+      changed('商品情報を確認しました。')
+    }
+    renderReport(reports,before)
+  } catch {
+    refreshDialog.close()
+    message('update-status','更新できませんでした。現在の一覧を確認してから再試行してください。',true)
+  } finally {
+    batch = null
+    $('update-products').disabled = false
+  }
 }

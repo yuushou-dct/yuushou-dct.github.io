@@ -1,6 +1,7 @@
 """Offline tests for the editor lookup. All outbound connections are simulated."""
 
 import gzip
+import json
 from http.client import HTTPMessage
 from io import BytesIO
 import unittest
@@ -26,6 +27,68 @@ def connection(status=200, body=b'', **headers):
 
 
 class ServerTests(unittest.TestCase):
+    def post(self, **options):
+        message = json.dumps({'url':PRODUCT, **options}).encode()
+        handler = Mock()
+        handler.path = '/_shopping-admin/product-info'
+        handler.server.origins = {ORIGIN}
+        handler.headers = HTTPMessage()
+        for key, value in {'Origin':ORIGIN, 'Content-Type':'application/json',
+                           'X-Catalog-Editor':'lookup', 'Content-Length':str(len(message))}.items():
+            handler.headers[key] = value
+        handler.rfile = BytesIO(message)
+        server.Editor.do_POST(handler)
+        return handler.respond.call_args.args
+
+    @patch.object(server, 'connect')
+    def test_only_refresh_can_report_missing(self, connect):
+        for status in (404,410):
+            for payload in ({}, {'refresh':False}, {'refresh':'true'}, {'refresh':1}):
+                connect.return_value = connection(status)
+                self.assertEqual(self.post(**payload)[0], 422)
+            connect.return_value = connection(status, body=b'<title>Page not found</title>')
+            self.assertEqual(self.post(refresh=True),
+                             (200, {'source':'shop.example.org', 'metadata':{'availability':'missing'},
+                                    'status':status}))
+        for status in (204,301,400,401,403,429,500,503):
+            connect.return_value = connection(status)
+            self.assertEqual(self.post(refresh=True)[0], 422)
+        for exc, code in ((TimeoutError(),504), (ConnectionError(),502)):
+            connect.side_effect = exc
+            self.assertEqual(self.post(refresh=True)[0], code)
+
+    @patch.object(server, 'connect')
+    def test_refresh_redirects(self, connect):
+        for target, changed in (('/offer/',False),('/offer?utm_source=ref',False),
+                                ('/offer?variant=3',True),('/products/123', True),
+                                ('https://other.example.org/offer',True)):
+            connect.side_effect = [connection(302, Location=target),
+                                   connection(body=b'<title>Example item</title>')]
+            code, result = self.post(refresh=True)
+            self.assertEqual(code, 200)
+            self.assertEqual('redirected' in result, changed)
+            if changed:
+                self.assertIs(result['redirected'], True)
+        connect.side_effect = [connection(301, Location='/other/product'), connection(410)]
+        self.assertEqual(self.post(refresh=True), (200, {'redirected':True,
+                         'source':'shop.example.org','status':410,'metadata':{'availability':'missing'}}))
+
+    @patch.object(server, 'connect')
+    def test_refresh_never_treats_wall_or_home_as_missing(self, connect):
+        for location in ('/', '/index.html', '/home', '/?ref=product', '/ap/signin?next=/offer',
+                         '/captcha', '/404', '/error.html', 'https://other.example.org/'):
+            with self.subTest(location=location):
+                connect.side_effect = [connection(302, Location=location), connection(404)]
+                self.assertEqual(self.post(refresh=True)[0], 422)
+        for status in (200,404,410):
+            for heading in ('<title>CAPTCHA</title>', '<h1>会員ログイン</h1>', 'Access denied'):
+                connect.side_effect = [connection(302, Location='/items/3'),
+                                       connection(status, body=heading.encode())]
+                self.assertEqual(self.post(refresh=True)[0], 422)
+        connect.side_effect = [connection(302, Location='/landing'),
+                               connection(body=b'<title>Page not found</title>')]
+        self.assertEqual(self.post(refresh=True)[0], 422)
+
     def test_public_https_product_pages_only(self):
         for url in (None, '', 'http://shop.example.org/', 'https://shop.example.org:8080/',
                     'https://user@shop.example.org/', 'https://127.0.0.1/', 'https://[::1]/',

@@ -32,7 +32,7 @@ class MetadataTests(unittest.TestCase):
             {'@type': 'Product', 'name': '関連商品', 'offers': {'price': 20}},
         ]})
         self.assertEqual(extract(markup, URL), {
-            'title': '鍋 & 蓋', 'brand': 'キッチン', 'description': '軽量な鍋です。',
+            'isProduct':True, 'title': '鍋 & 蓋', 'brand': 'キッチン', 'description': '軽量な鍋です。',
             'image': 'https://shop.example.jp/images/1.jpg', 'price': 1280})
 
     def test_og(self):
@@ -46,7 +46,7 @@ class MetadataTests(unittest.TestCase):
         <meta property="product:brand" content="月">
         """
         self.assertEqual(extract(markup, URL), {
-            'title': 'テスト', 'description': 'はじめての方へ。', 'brand': '月',
+            'isProduct':True, 'title': 'テスト', 'description': 'はじめての方へ。', 'brand': '月',
             'price': 1280, 'image': 'https://images.example.jp/new.jpg?a=1&b=2'})
 
     def test_offer_price_specification(self):
@@ -64,7 +64,7 @@ class MetadataTests(unittest.TestCase):
           <img itemprop="image" src="../test.jpg">
         </div><aside><span itemprop="price">500円</span></aside>"""
         self.assertEqual(extract(markup, URL), {
-            'title': '商品名', 'brand': '青空', 'price': 1280, 'image': 'https://shop.example.jp/test.jpg'})
+            'isProduct':True, 'title': '商品名', 'brand': '青空', 'price': 1280, 'image': 'https://shop.example.jp/test.jpg'})
 
     def test_main_price(self):
         markup = """
@@ -73,7 +73,7 @@ class MetadataTests(unittest.TestCase):
         <span aria-hidden="true">￥2,400</span></span></div>
         <div id="recommendations"><meta itemprop="price" content="25円"></div>
         <div class="a-price"><span class="a-offscreen">￥50</span></div>"""
-        self.assertEqual(extract(markup, 'https://www.amazon.co.jp/dp/TEST'), {'title': '商品名', 'price': 2400})
+        self.assertEqual(extract(markup, 'https://www.amazon.co.jp/dp/TEST'), {'isProduct':True, 'title': '商品名', 'price': 2400})
 
     def test_no_guessing(self):
         self.assertEqual(extract('<p>1980円、送料は100円</p><img src="/1.png">', URL), {})
@@ -121,7 +121,7 @@ class MetadataTests(unittest.TestCase):
                   '<meta property="og:title" content="Soundcore P40i | 完全ワイヤレスイヤホンの製品情報">'
                   '<meta property="og:price:amount" content="8000"><meta property="og:price:currency" content="JPY">')
         result = extract(markup, selected + '&utm_source=test#detail')
-        self.assertEqual(result, {'title': 'Soundcore P40i', 'price': 8000, 'description': description,
+        self.assertEqual(result, {'isProduct':True, 'title': 'Soundcore P40i', 'price': 8000, 'description': description,
                                   'pageTitle':'Soundcore P40i | 完全ワイヤレスイヤホンの製品情報'})
         for url in (page, page+'?variant=2', page+'?variant=unknown'):
             result = extract(markup, url)
@@ -139,7 +139,7 @@ class MetadataTests(unittest.TestCase):
         special = {'@type':'Product', 'name':'カップ（大）', 'url':URL,
                    'offers':{'priceCurrency':'JPY', 'price':1200, 'url':'?variant=001'}}
         markup = ld([generic, special])
-        self.assertEqual(extract(markup, URL+'?variant=001'), {'title':'カップ（大）','price':1200})
+        self.assertEqual(extract(markup, URL+'?variant=001'), {'isProduct':True, 'title':'カップ（大）','price':1200})
         self.assertEqual(extract(markup, URL), {})
 
     def test_canonical_product_keeps_query_id(self):
@@ -154,7 +154,7 @@ class MetadataTests(unittest.TestCase):
         <meta property="og:title" content="ステンレスマグ | 商品情報">
         <meta property="og:description" content="持ち運びに便利なふた付きのマグカップです。">
         <meta property="og:price" content="1760"><meta property="og:price:currency" content="JPY">"""
-        self.assertEqual(extract(markup, URL), {'title':'ステンレスマグ', 'price':1760,
+        self.assertEqual(extract(markup, URL), {'isProduct':True, 'title':'ステンレスマグ', 'price':1760,
                          'description':'持ち運びに便利なふた付きのマグカップです。'})
 
     def test_item_heading_in_header(self):
@@ -206,9 +206,79 @@ class MetadataTests(unittest.TestCase):
         detail = '<div class="product-description">単三電池で動作します。</div>'
         h1 = '<h1>卓上ラジオ ABC-100</h1>'
         self.assertEqual(extract(markup + h1 + detail, URL),
-                         {'title':'卓上ラジオ ABC-100','description':'単三電池で動作します。'})
+                         {'isProduct':True, 'title':'卓上ラジオ ABC-100','description':'単三電池で動作します。'})
         for title in ('卓上ラジオ ABC-1000', '卓上ラジオ ABC-100-S', '送料無料 ABC-100'):
             self.assertEqual(extract(markup + '<h1>' + title + '</h1>', URL)['title'], 'ABC-100')
+
+    def test_offer_availability(self):
+        for raw, expected in (('https://schema.org/Discontinued', 'discontinued'),
+                              ('http://schema.org/OutOfStock', 'out_of_stock'),
+                              ('SoldOut', 'out_of_stock'), ('preorder', 'uncertain'),
+                              ({'@id':'https://schema.org/InStock'}, 'in_stock')):
+            with self.subTest(raw=raw):
+                result = extract(product({'availability': raw}), URL)
+                self.assertEqual(result['availability'], expected)
+                self.assertTrue(result['isProduct'])
+        self.assertNotIn('availability', extract(product({'price': '0円'}), URL))
+
+    def test_offer_price_stock_and_sku_select_same_variant(self):
+        markup = ld({'@type':'Product', 'name':'バッグ', 'sku':'PARENT', 'offers':[
+            {'availability':'SoldOut','sku':'BK-500','url':'?variant=black','price':'500円'},
+            {'availability':'InStock','sku':'WT-700','url':'?variant=white','price':'700円'}]})
+        result = extract(markup, URL+'?variant=white&utm_medium=test')
+        self.assertEqual(result['availability'], 'in_stock')
+        self.assertEqual(result['productId'], 'sku:WT-700')
+        self.assertEqual(result['price'], 700)
+        self.assertEqual(extract(markup, URL+'?variant=black')['availability'], 'out_of_stock')
+        for url in (URL, URL+'?variant=red'):
+            self.assertEqual(extract(markup, url)['availability'], 'uncertain')
+        self.assertNotIn('productId', extract(markup, URL+'?variant=red'))
+
+    def test_micro_stock_and_identifier(self):
+        markup = """
+        <div itemscope itemtype="https://schema.org/Product">
+            <h1 itemprop="name">シャツ</h1>
+            <link itemprop="availability" href="https://schema.org/InStock">
+            <meta itemprop="gtin13" content="4901234567894">
+            <meta itemprop="sku" content="ABC123">
+        </div>
+        <section class="related-products">
+            <meta itemprop="availability" content="Discontinued">
+        </section>"""
+        result = extract(markup, URL)
+        self.assertEqual(result['availability'], 'in_stock')
+        self.assertEqual(result['productId'], 'gtin:4901234567894')
+
+    def test_opengraph_stock_and_mixed_signals(self):
+        markup = ('<meta property="og:type" content="product">'
+                  '<meta property="product:availability" content="out of stock">')
+        self.assertEqual(extract(markup, URL), {'isProduct':True, 'availability':'out_of_stock'})
+        for html in (markup + product({'availability':'Discontinued'}),
+                     product([{'availability':'Discontinued'}, {'price':'100円'}]),
+                     product([{'availability':'SoldOut'}, {'availability':'InStock'}]),
+                     product({'availability':['InStock', 'SoldOut']})):
+            self.assertEqual(extract(html, URL)['availability'], 'uncertain')
+
+    def test_only_unmistakable_gone_heading(self):
+        for heading in ('<title>お探しの商品が見つかりませんでした。 | 店舗</title>',
+                        '<h1>この商品は販売を終了しました</h1>',
+                        '<h1>ご指定の商品ページは削除されました。</h1>'):
+            self.assertEqual(extract(heading, URL), {'availability':'discontinued'})
+        for markup in ('<p>この商品は販売を終了しました。</p>',
+                       '<h1>現在、在庫がありません</h1>',
+                       '<title>ページが見つかりません</title>',
+                       '<title>商品が見つかりませんでしたか？</title>',
+                       '<meta property="og:type" content="article"><h1>商品が見つかりません</h1>',
+                       '<div class="reviews"><h1>商品が見つかりません</h1></div>',
+                       '<h1 hidden>商品が見つかりません</h1>',
+                       '<div id="productTitle">商品が見つかりません</div>',
+                       '<title>検索結果</title><h1>商品が見つかりません</h1>',
+                       '<section class="recommendations"><h1>商品が見つかりません</h1></section>'):
+            result = extract(markup, URL)
+            self.assertNotIn('availability', result)
+            self.assertNotIn('isProduct', result)
+        live = product({'availability':'InStock'}) + '<h1>商品が見つかりません</h1>'
+        self.assertEqual(extract(live, URL)['availability'], 'uncertain')
 
 if __name__ == '__main__':
     unittest.main()

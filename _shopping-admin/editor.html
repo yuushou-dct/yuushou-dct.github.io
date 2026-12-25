@@ -11,6 +11,7 @@
   <script defer src="../shopping/links.js"></script>
   <script defer src="../shopping/data.js"></script>
   <script defer src="suggestions.js"></script>
+  <script defer src="updates.js"></script>
   <script defer src="editor.js"></script>
 </head>
 <body>
@@ -25,6 +26,17 @@
     </div>
   </header>
   <main class="wrap">
+    <div class="update-panel" id="update-panel">
+      <div class="row">
+        <strong>商品情報の一括更新</strong>
+        <button id="update-products" class="primary">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 0 0-14-3L3 10m0-6v6h6M4 14a8 8 0 0 0 14 3l3-3m0 6v-6h-6"/></svg>アップデート
+        </button>
+      </div>
+      <p class="hint" id="update-hint">商品ページで価格と販売状況を確認し、リンク切れや在庫切れの商品を下書きで非表示にします。</p>
+      <p id="update-status" role="status"></p>
+      <button id="show-report" hidden>前回の結果を見る</button>
+    </div>
     <div class="intro">
       <strong id="mode">商品・広告の登録</strong>
       <p class="hint" id="audience">下書きはこの端末だけに保存されます。一般の閲覧画面には反映されません。</p>
@@ -56,7 +68,7 @@
             <summary>広告リンクから読み取れないとき</summary>
             <label for="lookup-url">情報取得用の商品ページURL</label>
             <input id="lookup-url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://...">
-            <p class="hint">こちらは情報の読み取りだけに使います。掲載する広告リンクは変わりません。</p>
+            <p class="hint">次回のアップデートにも使用します。下書きとバックアップにだけ保存し、掲載する広告リンクは変えません。</p>
           </details>
           <div id="alternatives" hidden>
             <strong>編集済みの項目はそのままです</strong>
@@ -75,7 +87,8 @@
             </div>
             <input id="price" type="text" inputmode="numeric" placeholder="例：1,280" aria-describedby="price-hint price-error">
             <div id="price-error" role="alert"></div>
-            <p id="price-hint" class="hint">掲載先で最新の価格を確認してください。自動更新はありません。不明なら空欄にできます。</p>
+            <p id="price-hint" class="hint">アップデート時に判別できた円価格を反映します。不明なら空欄にできます。</p>
+            <label class="check fixed-price"><input type="checkbox" id="fixed-price">この商品の価格を固定する</label>
             <div class="edit-line">
               <label for="description">紹介文 <em>任意</em></label>
               <button type="button" data-revert="description" hidden>候補に戻す</button>
@@ -135,6 +148,20 @@
     <button id="to-list" aria-pressed="false">一覧 <span id="total">0</span></button>
     <button id="to-github" class="primary">GitHubへ</button>
   </nav>
+  <dialog id="update-dialog" aria-labelledby="update-title">
+    <div class="row">
+      <h2 id="update-title">商品情報を更新中</h2>
+      <button id="update-stop">中止</button>
+    </div>
+    <progress id="update-progress" max="1" value="0" aria-label="商品確認の進み具合"></progress>
+    <p id="update-summary" role="status"></p>
+    <div id="update-list"></div>
+    <p id="update-note" class="hint"></p>
+    <div class="actions" id="update-actions" hidden>
+      <button id="undo-update" hidden>更新を取り消す</button>
+      <button id="updated-list" class="primary">掲載一覧を見る</button>
+    </div>
+  </dialog>
   <dialog id="picker" aria-labelledby="pick-title">
     <div class="row"><h2 id="pick-title">カテゴリー検索</h2><button class="close">閉じる</button></div>
     <input type="search" id="needle" placeholder="例：イヤホン、食品、旅行" aria-label="大分類と小分類を検索">

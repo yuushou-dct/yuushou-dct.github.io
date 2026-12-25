@@ -163,10 +163,15 @@ class _Page(HTMLParser):
         if a.get('itemtype', '').lower().rstrip('/').endswith('/product'):
             self.products += 1
         key = ''
-        if prop in ('price', 'pricecurrency', 'name', 'description', 'brand', 'image'):
+        if prop in ('availability', 'sku', 'gtin', 'gtin8', 'gtin12', 'gtin13', 'gtin14'):
+            if self.details is not False:
+                key = 'micro:' + prop
+        elif prop in ('price', 'pricecurrency', 'name', 'description', 'brand', 'image'):
             key = 'micro:' + ('brand' if prop == 'name' and self.brand else prop)
-        elif tag == 'title' or ((tag == 'h1' or ident == 'producttitle') and self.details is not False):
-            key = 'title' if tag == 'title' else 'h1'
+        elif tag == 'title' or (tag == 'h1' and self.details is not False):
+            key = tag
+        elif ident == 'producttitle' and self.details is not False:
+            key = 'producttitle'
         elif ident == 'landingimage':
             key = 'micro:image'
         elif ident in _PRICE_IDS or (self.core and 'a-offscreen' in classes.split()):
@@ -277,7 +282,8 @@ def _product(page, refs, page_url):
     return products[0] if products else {}
 
 
-def _offer_values(product, refs, page_url):
+def _selected_offers(product, refs, page_url):
+    """Use the same variant selection for price, stock and identity."""
     offers = _offers(product, refs)
     target = _url_key(page_url, page_url)
     if target and target[-1]:
@@ -285,8 +291,14 @@ def _offer_values(product, refs, page_url):
         if any(key and key[-1] for key in keys):
             offers = [offer for offer, key in zip(offers, keys) if key == target]
             if len(offers) != 1 or len(target[-1]) != 1:
-                yield None, None
-                return
+                return None
+    return offers
+
+
+def _offer_values(offers, refs):
+    if offers is None:
+        yield None, None
+        return
     for offer in offers:
         currency = offer.get('priceCurrency')
         if 'lowPrice' in offer or 'highPrice' in offer:
@@ -306,8 +318,8 @@ _AMBIGUOUS = '価格に幅があるか、金額を特定できません。掲載
 _NOT_YEN = '日本円の価格を確認できません。掲載先でご確認ください。'
 
 
-def _price(page, product, refs, page_url):
-    values = list(_offer_values(product, refs, page_url))
+def _price(page, offers, refs, page_url):
+    values = list(_offer_values(offers, refs))
     for amount_key, currency_key in (('product:price:amount', 'product:price:currency'),
                                      ('product:price', 'product:price:currency'),
                                      ('og:price:amount', 'og:price:currency'),
@@ -354,7 +366,7 @@ def _model_title(page, title):
     if not re.fullmatch(r'(?=.*[A-Z])(?=.*[0-9])[A-Z0-9_-]{3,32}', model):
         return title
     token = re.compile(r'(?<![A-Z0-9_-])' + re.escape(model) + r'(?![A-Z0-9_-])')
-    for key in ('h1', 'og:title', 'twitter:title', 'title'):
+    for key in ('h1', 'producttitle', 'og:title', 'twitter:title', 'title'):
         for value in page.meta[key]:
             longer = _title(value)
             if (len(title) < len(longer) <= 80 and not _PROMO.search(longer)
@@ -364,7 +376,7 @@ def _model_title(page, title):
 
 
 def _copy(page, product):
-    title = _title(product.get('name')) or _title(page.first('og:title', 'twitter:title', 'h1', 'micro:name', 'title'))
+    title = _title(product.get('name')) or _title(page.first('og:title', 'twitter:title', 'h1', 'producttitle', 'micro:name', 'title'))
     # Some shops emit a second, incomplete Product node for the same item.
     candidates = [product.get('description')]
     if title:
@@ -392,6 +404,94 @@ def _copy(page, product):
     return title, short
 
 
+_GONE = re.compile(
+    r'(?:お探しの|ご指定の|指定された|この|こちらの)?商品(?:ページ)?'
+    r'(?:(?:は|が)(?:見つかりません(?:でした)?|存在しません|削除されました)|'
+    r'(?:は|の)(?:掲載|販売)(?:を|は|が)?終了しました)。?'
+)
+_STOCK = {
+    'instock': 'in_stock', '在庫あり': 'in_stock', '在庫有り': 'in_stock',
+    'outofstock': 'out_of_stock', 'soldout': 'out_of_stock',
+    '在庫切れ': 'out_of_stock', '在庫なし': 'out_of_stock', '売り切れ': 'out_of_stock',
+    'discontinued': 'discontinued', '販売終了': 'discontinued',
+}
+
+
+def _stock(value):
+    if isinstance(value, dict):
+        value = value.get('@id')
+    if not isinstance(value, str):
+        return 'uncertain'
+    key = re.sub(r'^(?:https?://(?:www\.)?schema\.org/|schema:)', '', value.lower().strip())
+    return _STOCK.get(re.sub(r'[ _-]', '', key.rstrip('/')), 'uncertain')
+
+
+def _availability(page, product, offers):
+    if offers is None:
+        return 'uncertain'
+    keys = ('product:availability', 'og:availability', 'og:product:availability',
+            'product:stock_status', 'micro:availability', 'availability')
+    states = {_stock(v) for key in keys for v in page.meta[key]}
+    for obj in [product, *offers]:
+        if 'availability' in obj:
+            states.update(_stock(v) for v in _many(obj['availability']) or [None])
+    if not states:
+        return None
+    # One seller or option being unavailable doesn't mean all of them are.
+    if len(states) != 1 or (len(offers) > 1 and any('availability' not in o for o in offers)):
+        return 'uncertain'
+    return states.pop()
+
+
+def _identifier(page, product, offers):
+    if offers is None:
+        return None
+    # A specific variant's own identifier is preferable to its parent SKU.
+    gtins = ('gtin', 'gtin8', 'gtin12', 'gtin13', 'gtin14')
+    for obj in ([offers[0], product] if len(offers) == 1 else [product]):
+        for key in (*gtins, 'sku'):
+            value = obj.get(key)
+            if value is None and obj is product:
+                values = set(page.meta['micro:' + key] + page.meta['product:' + key])
+                if len(values) == 1:
+                    value = values.pop()
+            if type(value) not in (str, int):
+                continue
+            text = str(value).strip()
+            if key != 'sku' and len(text) in (8, 12, 13, 14) and re.fullmatch(r'[0-9]+', text):
+                return 'gtin:' + text
+            if (key == 'sku' and re.fullmatch(r'[\w][\w./:-]{0,127}', text) and
+                    text.lower() not in ('n/a', 'unknown', 'none', 'null')):
+                return 'sku:' + text
+    return None
+
+
+def _stock_info(page, product, offers, info):
+    if page.products > 1 or page.first('og:type').lower() in ('article', 'blog') or any(
+            _types(node) & {'article', 'faqpage', 'blogposting'} for node in page.nodes):
+        return {}
+    # Only page-level headings qualify for a soft removal, never body copy.
+    gone = any(_GONE.fullmatch(_title(value)) for key in ('title', 'h1') for value in page.meta[key])
+    evidence = (product or page.products == 1 or page.first('og:type').lower() in
+                ('product', 'product.item', 'og:product') or
+                (info.get('title') and ('price' in info or page.first('product:availability'))))
+    state = _availability(page, product, offers)
+    if gone:
+        if not evidence and not state:
+            return {'availability': 'discontinued'}
+        if state != 'discontinued':
+            state = 'uncertain'
+    if not evidence:
+        return {}
+    result = {'isProduct': True}
+    if state:
+        result['availability'] = state
+    identifier = _identifier(page, product, offers)
+    if identifier:
+        result['productId'] = identifier
+    return result
+
+
 def extract(html: str, page_url: str) -> dict:
     """Return optional, human-reviewable fields from a single product page."""
     page = _Page()
@@ -415,5 +515,10 @@ def extract(html: str, page_url: str) -> dict:
     page_title = _clean(page.first('og:title','twitter:title','title'), 180)
     if title and title in page_title and len(page_title) > len(title) + 10:
         info['pageTitle'] = page_title
-    info.update(_price(page, product, refs, page_url))
+    offers = _selected_offers(product, refs, page_url)
+    info.update(_price(page, offers, refs, page_url))
+    stock = _stock_info(page, product, offers, info)
+    if stock and not stock.get('isProduct'):
+        return stock  # A missing-page heading isn't a replacement product name.
+    info.update(stock)
     return info

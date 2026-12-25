@@ -97,8 +97,10 @@ function setForm(nextType, item = null) {
   fillSubs()
   if (item) {
     for (const field of fields[type]) $(field).value = item[field] || ''
+    if (product) $('price').value = item.price ?? ''
     $('enabled').checked = item.enabled !== false
   }
+  clearPriceError()
   updateMedia()
   lastPaste = ''
   dirty = false
@@ -108,6 +110,16 @@ function setForm(nextType, item = null) {
 }
 function canLeave() {
   return !dirty || confirm('フォームの未反映の入力を破棄してよろしいですか？')
+}
+function clearPriceError() {
+  $('price').removeAttribute('aria-invalid')
+  message('price-error','')
+}
+function setPrice(item, value) {
+  if (value == null || (typeof value === 'string' && !value.trim())) return
+  const amount = Links.price(value)
+  if (amount === null) throw new Error('商品価格は0以上の整数で入力してください。例：1280、1,280円')
+  item.price = amount
 }
 function validate(item, kind) {
   if (!item.title?.trim()) throw new Error('名前を入力してください。')
@@ -149,6 +161,14 @@ $('entry').onsubmit = event => {
     enabled: $('enabled').checked
   }
   for (const field of fields[type]) item[field] = $(field).value.trim()
+  if (type === 'products') {
+    try { setPrice(item, $('price').value) } catch (e) {
+      message('price-error', e.message, true)
+      $('price').setAttribute('aria-invalid','true')
+      $('price').focus()
+      return
+    }
+  }
   try { validate(item,type) } catch (e) { message('error',e.message,true); return }
   if (editing) data[type][data[type].indexOf(editing)] = item
   else data[type].unshift(item)
@@ -216,7 +236,14 @@ function renderList() {
           changed('削除しました。')
         })
       )
-      row.append(tag,title,info,buttons)
+      row.append(tag,title)
+      if (product) {
+        const price = document.createElement('div')
+        price.className = 'item-price'
+        price.textContent = Links.priceText(item.price)
+        row.append(price)
+      }
+      row.append(info,buttons)
       list.append(row)
     })
   }
@@ -240,6 +267,7 @@ function parseData(source) {
       ids.add(raw.id)
       const item = {id:raw.id, created:Number(raw.created) || 0, enabled:raw.enabled !== false}
       for (const field of fields[kind]) item[field] = String(raw[field] ?? '').trim()
+      if (kind === 'products') setPrice(item, raw.price)
       validate(item,kind)
       result[kind].push(item)
     }
@@ -296,6 +324,7 @@ $('file').onchange = async () => {
   try { loadData(await file.text()) } catch { status('ファイルを読み込めません。',true) }
 }
 $('entry').oninput = () => { dirty = true; message('error','') }
+$('price').oninput = clearPriceError
 $('category').onchange = fillSubs
 $('paste').oninput = () => {
   if ($('paste').value.trim()) extract()

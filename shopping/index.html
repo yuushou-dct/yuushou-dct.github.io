@@ -52,8 +52,10 @@
     <section id="list">
       <div id="crumbs"></div>
       <div class="bar">
-        <h2 id="heading">おすすめ商品</h2>
-        <select id="sort" aria-label="並び順">
+        <h2 id="heading">商品一覧</h2>
+        <select id="sort" aria-label="並び順" autocomplete="off">
+          <option value="price-asc" selected>価格が安い順</option>
+          <option value="price-desc">価格が高い順</option>
           <option value="featured">おすすめ順</option>
           <option value="recent">新着順</option>
           <option value="title">商品名順</option>

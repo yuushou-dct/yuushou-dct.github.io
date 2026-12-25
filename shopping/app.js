@@ -4,6 +4,7 @@ const $ = selector => document.querySelector(selector)
 const draftPreview = window.frameElement?.catalogPreview
 const source = draftPreview || catalog
 const products = source.products.filter(item => item.enabled !== false && item.title && Links.url(item.url))
+  .map(item => ({...item, price:Links.price(item.price)}))
 const banners = source.banners.filter(item => item.enabled !== false && item.title && Links.url(item.url))
 const departments = new Map(categories.map(c => [c.name, c]))
 let favorites = new Set()
@@ -73,6 +74,27 @@ function categoryMatches(c, q) {
 }
 function productMatches(p, q) {
   return matches([p.title, p.brand, p.description, p.keywords, p.category, p.sub, departments.get(p.category)?.aliases].join(' '), q)
+}
+// Sort the whole filtered list before limiting suggestions or splitting it into pages.
+// Stable sorting keeps the editor's order for ties, including products without prices.
+function sortItems(items) {
+  const order = $('#sort').value
+  if (order === 'price-asc' || order === 'price-desc') {
+    const direction = order === 'price-asc' ? 1 : -1
+    items.sort((a,b) => {
+      if (a.price === null || b.price === null) {
+        return Number(a.price === null) - Number(b.price === null)
+      }
+      return direction * (a.price - b.price)
+    })
+  } else if (order === 'title') {
+    items.sort((a,b) => a.title.localeCompare(b.title,'ja'))
+  } else if (order === 'recent') {
+    items.sort((a,b) => b.created - a.created)
+  }
+}
+function priceLabel(p) {
+  return node('span', p.price === null ? 'price unknown' : 'price', Links.priceText(p.price))
 }
 function pickCategory(c, sub = '') {
   navigate({cat: c.name, sub})
@@ -149,9 +171,11 @@ function suggest() {
   }
   const items = products.filter(p => (!cat || cat === p.category) && (!state.fav || favorites.has(p.id)) &&
     (!state.sub || cat !== state.cat || p.sub === state.sub) && productMatches(p, q))
+  sortItems(items)
   for (const p of items.slice(0,4)) {
     const b = btn(p.title, () => showProduct(p))
     b.prepend(icon('search'))
+    if (p.price !== null) b.append(priceLabel(p))
     box.append(b)
   }
   box.hidden = !box.childElementCount
@@ -285,7 +309,8 @@ function showProduct(p) {
   link.className = 'primary'
   link.append('掲載先を見る', icon('external-link'))
   box.append(node('small', 'ad-tag', '広告'), node('p', 'meta', [p.category, p.sub, p.brand].filter(Boolean).join(' / ')),
-    title, node('p', 'description', p.description), link, node('small', 'note', '外部サイトが新しいタブで開きます。'))
+    title, priceLabel(p), node('p', 'description', p.description), link,
+    node('small', 'note', draftPreview ? 'プレビューでは外部サイトに移動しません。' : '最新の価格や送料は掲載先でご確認ください。'))
   $('#info').replaceChildren(productImage(p), box)
   $('#detail').showModal()
   drawIcons()
@@ -293,7 +318,7 @@ function showProduct(p) {
 function productCard(p) {
   const card = node('article','card')
   const button = btn('', () => showProduct(p), 'product')
-  button.append(productImage(p), node('small','meta',p.brand || p.sub || p.category), node('strong','',p.title))
+  button.append(productImage(p), node('small','meta',p.brand || p.sub || p.category), node('strong','',p.title), priceLabel(p))
   const heart = btn('', () => {
     if (favorites.has(p.id)) favorites.delete(p.id)
     else favorites.add(p.id)
@@ -324,9 +349,7 @@ function listProducts() {
   grid.querySelectorAll('[data-pixel]').forEach(el => impressions.unobserve(el))
   grid.replaceChildren()
   results = products.filter(p => (!fav || favorites.has(p.id)) && (!cat || cat === p.category) && (!sub || sub === p.sub) && productMatches(p, q))
-  if ($('#sort').value === 'title') results.sort((a,b) => a.title.localeCompare(b.title,'ja'))
-  if ($('#sort').value === 'recent') results.sort((a,b) => b.created - a.created)
-  $('#sort').hidden = results.length < 2
+  sortItems(results)
   $('#count').textContent = results.length ? results.length + '件の商品' : ''
   if (!results.length) {
     const message = home ? '商品はただいま準備中です。' : fav && !favorites.size ? 'お気に入りはまだありません。' :
@@ -353,7 +376,7 @@ function render(params) {
   renderAd('top',top)
   for (const slot of ['middle','bottom']) renderAd(slot, banners.filter(b => b.slot === slot))
   $('#disclosure').hidden = !products.length && !banners.length
-  $('#heading').textContent = fav ? 'お気に入り' : q ? '「' + q + '」の検索結果' : sub || cat || 'おすすめ商品'
+  $('#heading').textContent = fav ? 'お気に入り' : q ? '「' + q + '」の検索結果' : sub || cat || '商品一覧'
   $('#crumbs').replaceChildren()
   if (!home) {
     $('#crumbs').append(btn('ホーム', () => navigate()), icon('chevron-right'), btn('カテゴリー一覧', openDirectory))
@@ -378,7 +401,6 @@ function render(params) {
       related.append(btn(d.name, () => navigate({cat:d.name,q}), 'chip'))
     }
   }
-  $('#sort').value = 'featured'
   listProducts()
 }
 setupNavigation()

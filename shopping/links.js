@@ -64,5 +64,22 @@ const Links = (() => {
     return result
   }
 
-  return { url, image, parse }
+  // Missing prices are different from an explicitly registered 0 yen.
+  function price(value) {
+    if (typeof value === 'string') {
+      const text = value.normalize('NFKC').trim()
+      const match = /^(?:¥\s*)?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\s*円)?$/.exec(text)
+      if (!match) return null
+      value = Number(match[1].replaceAll(',', ''))
+    }
+    return Number.isSafeInteger(value) && value >= 0 ? value : null
+  }
+
+  const yen = new Intl.NumberFormat('ja-JP')
+  function priceText(value) {
+    const amount = price(value)
+    return amount === null ? '価格は掲載先で確認' : yen.format(amount) + '円'
+  }
+
+  return { url, image, parse, price, priceText }
 })()

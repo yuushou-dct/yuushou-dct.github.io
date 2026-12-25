@@ -58,6 +58,10 @@
               <div><div class="category-label"><label for="category">カテゴリー</label><button type="button" id="find-category">検索</button></div><select id="category" required><option value="">選択してください</option></select></div>
               <div><label for="sub">小分類 <em>任意</em></label><select id="sub"></select></div>
             </div>
+            <label for="price">商品価格（円） <em>任意</em></label>
+            <input id="price" type="text" inputmode="numeric" placeholder="例：1,280" aria-describedby="price-hint price-error">
+            <div id="price-error" role="alert"></div>
+            <p id="price-hint" class="hint">登録した金額で価格順に並べます。価格は自動取得しません。不明な場合は空欄にしてください。0 は 0 円として表示します。</p>
             <details id="extra">
               <summary>ブランド・紹介文・検索キーワード</summary>
               <label for="brand">ブランド</label><input id="brand">

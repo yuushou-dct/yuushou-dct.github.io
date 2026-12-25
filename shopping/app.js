@@ -48,7 +48,7 @@ function closeOverlays() {
 }
 function navigate(next = {}) {
   const params = new URLSearchParams()
-  for (const key of ['cat', 'sub', 'q', 'fav']) {
+  for (const key of ['cat', 'sub', 'q', 'fav', 'scene']) {
     if (next[key]) params.set(key, next[key])
   }
   const url = new URL(location.href)
@@ -65,7 +65,8 @@ function readState(params) {
   const sub = department?.subs.includes(p.get('sub')) ? p.get('sub') : ''
   const q = (p.get('q') || '').trim().slice(0,120)
   const fav = p.get('fav') === 'true'
-  return { cat, sub, q, fav, home: !cat && !q && !fav }
+  const scene = !cat && !fav && !q && Object.hasOwn(stories,p.get('scene')) ? p.get('scene') : ''
+  return { cat, sub, q, fav, scene, home: !cat && !q && !fav && !scene }
 }
 
 // Category names, common alternative spellings and subcategories share the same search rules.
@@ -99,11 +100,119 @@ function priceLabel(p) {
 function pickCategory(c, sub = '') {
   navigate({cat: c.name, sub})
 }
+const av = 'テレビ・オーディオ・カメラ'
+const furniture = 'インテリア・家具'
+const outdoors = 'スポーツ・アウトドア'
+const pc = 'パソコン・周辺機器'
+const shoes = '靴・シューズ'
+const stories = {
+  coffee: {
+    title:'朝のコーヒー', label:'MORNING COFFEE',
+    copy:'お気に入りの豆とマグカップで、朝の一杯を楽しもう。',
+    keywords:['コーヒー','珈琲','エスプレッソ','マグカップ','ケトル','ドリップ','ミルクフォーマー','パン・シリアル','クロワッサン'],
+    categories:['水・飲料','キッチン・食器','家電・デジタル','食品']
+  },
+  desk: {
+    title:'デスクまわり', label:'WORK SPACE',
+    copy:'手になじむキーボードから、読書にちょうどいい照明まで。',
+    keywords:['デスク','パソコン','キーボード','モニター','ノートPC','マウス','ヘッドホン','照明','オフィスチェア'],
+    categories:[pc,'文房具・オフィス用品',furniture,av]
+  },
+  weekend: {
+    title:'週末のキャンプ', label:'WEEKEND CAMP',
+    copy:'テントを張って、ランタンを灯して。今度の週末は外で過ごそう。',
+    keywords:['キャンプ','テント','ランタン','焚き火','バーベキュー','登山','トレッキング','寝袋','タープ','アウトドアチェア','リュック'],
+    categories:[outdoors,'バッグ・ファッション小物','キッチン・食器','車・バイク用品']
+  }
+}
+const spotlight = [
+  ['SNEAKER COLLECTION','もっと軽く、','もっと自由に。','シューズを見る', shoes],
+  ['SOUND SELECTION','好きな音と、','暮らす。','オーディオを見る', av],
+  ['INTERIOR PICKS','わが家の、','特等席を。','インテリアを見る', furniture]
+]
+// Labels follow the order of the photo tiles in images/feature/cats.webp.
+const tiles = [
+  ['オーディオ', av], ['ファッション','ファッション'], ['カメラ',av,'デジタルカメラ・一眼カメラ'],
+  ['インテリア',furniture], ['美容・コスメ','美容・コスメ'], ['食品','食品'], ['アウトドア',outdoors],
+  ['バッグ','バッグ・ファッション小物']
+]
+function setupSpotlight() {
+  const guide = $('#guide')
+  const pictures = guide.querySelectorAll('.art')
+  let current = 0
+  function show(index) {
+    current = (index + spotlight.length) % spotlight.length
+    const [topic,line1,line2,label,category] = spotlight[current]
+    pictures.forEach((art,i) => art.classList.toggle('active',i === current))
+    $('#guide-topic').textContent = topic
+    $('#guide h1').replaceChildren(line1, node('br'), line2)
+    $('#guide-link span').textContent = label
+    $('#guide-link').onclick = () => pickCategory(departments.get(category))
+    $('#slide-number').textContent = String(current + 1).padStart(2,'0')
+    guide.style.setProperty('--position', current)
+  }
+  $('#guide-prev').onclick = () => show(current - 1)
+  $('#guide-next').onclick = () => show(current + 1)
+  guide.onkeydown = e => {
+    if (e.key === 'ArrowLeft') show(current - 1)
+    if (e.key === 'ArrowRight') show(current + 1)
+  }
+  let start
+  guide.addEventListener('touchstart', e => {
+    start = e.touches.length === 1 ? e.touches[0] : null
+  }, {passive:true})
+  guide.addEventListener('touchmove', e => {
+    if (!start || !e.cancelable) return
+    const dx = e.touches[0].clientX - start.clientX
+    const dy = e.touches[0].clientY - start.clientY
+    if (Math.abs(dx) > Math.max(8, Math.abs(dy) * 1.5)) e.preventDefault()
+  }, {passive:false})
+  guide.addEventListener('touchcancel', () => { start = null })
+  guide.addEventListener('touchend', e => {
+    if (!start) return
+    const dx = e.changedTouches[0].clientX - start.clientX
+    const dy = e.changedTouches[0].clientY - start.clientY
+    if (Math.abs(dx) > Math.max(45,Math.abs(dy)*1.5)) show(current + (dx < 0 ? 1 : -1))
+    start = null
+  }, {passive:true})
+  show(0)
+}
+function setupDiscovery() {
+  setupSpotlight()
+  tiles.forEach(([label,category,sub],i) => {
+    const photo = node('span','tile-art')
+    photo.style.backgroundPosition = ((i % 4) * 100/3) + '% ' + (i < 4 ? '0%' : '100%')
+    const tile = btn(label, () => pickCategory(departments.get(category),sub),'tile')
+    tile.prepend(photo)
+    $('#tiles').append(tile)
+  })
+  for (const [key,scene] of Object.entries(stories)) {
+    const card = btn('', () => navigate({scene:key}), 'story ' + key)
+    const title = node('span','story-title',scene.title)
+    title.prepend(node('small','',scene.label))
+    card.append(title,icon('arrow-up-right'))
+    $('#scenes').append(card)
+  }
+  if (!products.length) $('#departments').after($('#stories'))
+}
+function updateFavorites() {
+  const total = products.filter(p => favorites.has(p.id)).length
+  $('#saved-count').textContent = total
+  $('#saved-count').hidden = !total
+}
+
 function setupNavigation() {
   $('.logo').onclick = e => { e.preventDefault(); navigate() }
   $('#up').onclick = () => window.scrollTo(0, 0)
   $('#favorites').onclick = () => navigate({fav: !state.fav})
-  $('#guide-copy').textContent = categories.length + 'のカテゴリーから、あなたにぴったりのアイテムを。'
+  $('#jump').hidden = !products.length
+  $('#jump').onclick = () => {
+    if (!state.home) navigate()
+    $('#heading').focus({preventScroll:true})
+    $('#list').scrollIntoView({block:'start'})
+  }
+  setupDiscovery()
+  updateFavorites()
   const labels = ['家電・デジタル','パソコン','ファッション','食品','美容・コスメ','インテリア','日用品','スポーツ']
   categories.forEach((c, i) => {
     $('#scope').add(new Option(c.name, c.name))
@@ -111,11 +220,6 @@ function setupNavigation() {
       const link = btn(labels[i], () => pickCategory(c))
       link.dataset.cat = c.name
       $('nav').append(link)
-    }
-    if (i < (products.length ? 8 : 16)) {
-      const tile = btn(c.name, () => pickCategory(c), 'tile')
-      tile.prepend(categoryIcon(c))
-      $('#tiles').append(tile)
     }
   })
   for (const b of document.querySelectorAll('.directory')) b.onclick = openDirectory
@@ -324,6 +428,7 @@ function productCard(p) {
     else favorites.add(p.id)
     try { if (!draftPreview) localStorage.yuushouShopping = JSON.stringify([...favorites]) } catch {}
     heart.ariaPressed = String(favorites.has(p.id))
+    updateFavorites()
     if (state.fav) listProducts()
   }, 'heart')
   heart.append(icon('heart'))
@@ -349,6 +454,13 @@ function listProducts() {
   grid.querySelectorAll('[data-pixel]').forEach(el => impressions.unobserve(el))
   grid.replaceChildren()
   results = products.filter(p => (!fav || favorites.has(p.id)) && (!cat || cat === p.category) && (!sub || sub === p.sub) && productMatches(p, q))
+  if (state.scene) {
+    const story = stories[state.scene]
+    results = results.filter(p => {
+      const text = normal([p.title,p.description,p.keywords,p.sub].join(' '))
+      return story.keywords.some(word => text.includes(normal(word)))
+    })
+  }
   sortItems(results)
   $('#count').textContent = results.length ? results.length + '件の商品' : ''
   if (!results.length) {
@@ -356,7 +468,7 @@ function listProducts() {
       q ? '条件に一致する商品がありません。' : 'この条件の商品はただいま準備中です。'
     const empty = node('div', 'empty', message)
     empty.prepend(icon(fav ? 'heart' : q ? 'search' : 'package-open'))
-    if (!home) empty.append(btn('ホームに戻る', () => navigate(), 'secondary'))
+    if (!home) empty.append(btn('カテゴリーから探す', openDirectory, 'secondary'))
     grid.append(empty)
   }
   appendProducts()
@@ -373,10 +485,18 @@ function render(params) {
   const top = home ? banners.filter(b => b.slot === 'top') : []
   $('#guide').hidden = !home || !!top.length
   $('#departments').hidden = !home
+  $('#stories').hidden = !home
+  const scene = stories[state.scene]
+  $('#scene-intro').hidden = !scene
+  if (scene) {
+    $('#scene-intro').className = state.scene
+    $('#scene-intro small').textContent = scene.label
+    $('#scene-intro p').textContent = scene.copy
+  }
   renderAd('top',top)
   for (const slot of ['middle','bottom']) renderAd(slot, banners.filter(b => b.slot === slot))
   $('#disclosure').hidden = !products.length && !banners.length
-  $('#heading').textContent = fav ? 'お気に入り' : q ? '「' + q + '」の検索結果' : sub || cat || '商品一覧'
+  $('#heading').textContent = fav ? 'お気に入り' : q ? '「' + q + '」の検索結果' : sub || cat || stories[state.scene]?.title || '商品一覧'
   $('#crumbs').replaceChildren()
   if (!home) {
     $('#crumbs').append(btn('ホーム', () => navigate()), icon('chevron-right'), btn('カテゴリー一覧', openDirectory))
@@ -396,6 +516,12 @@ function render(params) {
   chips.scrollLeft = sub && selected ? selected.offsetLeft - chips.offsetLeft - 10 : 0
   const related = $('#matches')
   related.replaceChildren()
+  if (scene) {
+    related.append(node('small','','関連カテゴリー'))
+    for (const name of scene.categories) {
+      related.append(btn(name, () => navigate({cat:name}), 'chip'))
+    }
+  }
   if (q && !cat && !fav) {
     for (const d of categories.filter(d => categoryMatches(d, q)).slice(0,6)) {
       related.append(btn(d.name, () => navigate({cat:d.name,q}), 'chip'))

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Yuushou-dct-corporation Shopping | 商品カタログ</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="icons.js"></script>
+  <script defer src="categories.js"></script>
+  <script defer src="links.js"></script>
+  <script defer src="data.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <a class="logo" href="./" aria-label="Yuushou-dct-corporation Shopping ホーム">
+        <img src="mark.svg" alt="" width="46" height="46"><span><small>Yuushou-dct-corporation</small>Shopping</span>
+      </a>
+      <form id="search" role="search" autocomplete="off">
+        <select id="scope" aria-label="検索対象のカテゴリー"><option value="">すべて</option></select>
+        <input type="search" id="query" placeholder="商品名・ブランド・キーワードで検索" aria-label="検索キーワード" enterkeyhint="search" maxlength="120">
+        <button aria-label="検索"><i data-lucide="search"></i></button>
+        <div id="suggestions" hidden></div>
+      </form>
+      <button id="favorites"><i data-lucide="heart"></i>お気に入り<span id="saved-count" hidden></span></button>
+    </div>
+    <nav class="wrap" aria-label="商品カテゴリー">
+      <button class="directory"><i data-lucide="layout-grid"></i>すべてのカテゴリー</button>
+      <button id="jump" hidden>商品一覧<i data-lucide="arrow-down"></i></button>
+    </nav>
+  </header>
+  <main class="wrap">
+    <p id="disclosure" hidden>当サイトはアフィリエイト広告を利用しています。商品情報や取引条件はリンク先でご確認ください。</p>
+    <details id="a8-disclosure" hidden>
+      <summary>A8.net広告に伴う外部送信について</summary>
+      <p>広告画像の表示やクリックに伴い、株式会社ファンコミュニケーションズ（A8.net）や各広告主などの配信元に、IPアドレス、ブラウザ情報、参照元、広告識別子、Cookie等が送信される場合があります。広告の配信、成果の計測、不正防止に利用されます。</p>
+    </details>
+    <section id="top-ads" class="ads" aria-label="トップ広告" hidden></section>
+    <section id="guide" aria-label="ピックアップ" aria-roledescription="カルーセル">
+      <div class="art fashion active"></div>
+      <div class="art sky"></div>
+      <div class="art audio"></div>
+      <div class="art room"></div>
+      <div class="guide-content" aria-live="polite" aria-atomic="true">
+        <span class="eyebrow" lang="en" id="guide-topic"></span>
+        <h1></h1>
+        <button id="guide-link"><span></span><i data-lucide="arrow-right"></i></button>
+      </div>
+      <div class="guide-controls">
+        <div class="position" aria-hidden="true"><b id="slide-number">01</b><span class="meter"></span><span id="slide-count"></span></div>
+        <button id="guide-prev" aria-label="前の特集"><i data-lucide="chevron-left"></i></button>
+        <button id="guide-next" aria-label="次の特集"><i data-lucide="chevron-right"></i></button>
+      </div>
+    </section>
+    <div id="features" role="group" aria-label="特集を切り替える"></div>
+    <section id="departments">
+      <div class="bar">
+        <h2>カテゴリーから探す</h2>
+        <button class="directory secondary">すべて見る <i data-lucide="arrow-right"></i></button>
+      </div>
+      <div id="tiles"></div>
+    </section>
+    <section id="middle-ads" class="ads" aria-label="商品一覧の上の広告" hidden></section>
+    <section id="list">
+      <div id="crumbs"></div>
+      <div id="scene-intro" hidden>
+        <small lang="en"></small>
+        <p></p>
+      </div>
+      <div class="bar">
+        <h2 id="heading" tabindex="-1">商品一覧</h2>
+        <select id="sort" aria-label="並び順" autocomplete="off">
+          <option value="price-asc" selected>価格が安い順</option>
+          <option value="price-desc">価格が高い順</option>
+          <option value="featured">おすすめ順</option>
+          <option value="recent">新着順</option>
+          <option value="title">商品名順</option>
+        </select>
+      </div>
+      <div id="chips"></div>
+      <div id="matches"></div>
+      <p id="count" role="status"></p>
+      <div id="grid"></div>
+      <button id="more" class="secondary" hidden>もっと見る <i data-lucide="chevron-down"></i></button>
+    </section>
+    <section id="stories">
+      <div class="bar"><h2>シーンから探す</h2></div>
+      <div id="scenes"></div>
+    </section>
+    <section id="bottom-ads" class="ads" aria-label="商品一覧の下の広告" hidden></section>
+    <noscript>このカタログの表示にはJavaScriptを有効にしてください。</noscript>
+  </main>
+  <footer><div class="wrap"><small>© Yuushou-dct-corporation Shopping</small><button id="up">先頭へ<i data-lucide="arrow-up"></i></button></div></footer>
+
+  <dialog id="directory" aria-labelledby="directory-title">
+    <div class="dialog-top">
+      <h2 id="directory-title">すべてのカテゴリー</h2>
+      <button class="close" aria-label="閉じる"><i data-lucide="x"></i></button>
+    </div>
+    <input id="category-search" type="search" placeholder="カテゴリーを検索（例：カメラ）" aria-label="カテゴリーを検索">
+    <div id="groups"></div>
+    <div id="category-list"></div>
+  </dialog>
+  <dialog id="detail" aria-labelledby="product-title">
+    <button class="close" aria-label="閉じる"><i data-lucide="x"></i></button>
+    <div id="info"></div>
+  </dialog>
+</body>
+</html>

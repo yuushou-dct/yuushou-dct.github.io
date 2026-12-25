@@ -47,8 +47,8 @@
         <div class="row"><h1 id="form-title">新しく登録</h1><button id="reset">入力クリア</button></div>
         <div class="tabs"><button id="products" aria-pressed="true">商品リンク</button><button id="banners" aria-pressed="false">広告バナー</button></div>
         <form id="entry" autocomplete="off">
-          <label for="paste">リンク・広告タグの貼り付け</label>
-          <p class="hint" id="auto-hint">貼り付けた商品ページにアクセスして、商品名・価格・紹介文を読み取ります。公開されたURLだけをお使いください。</p>
+          <label for="paste" id="paste-label">商品リンクを貼り付けて自動入力</label>
+          <p class="hint" id="auto-hint">公開された商品ページから、商品名・価格・紹介文を読み取ります。スマホで共有した商品名付きのURLにも対応しています。</p>
           <textarea id="paste" rows="2" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="商品URL、A8.net・トラフィックゲートなどの広告タグを1件貼り付け"></textarea>
           <div class="row"><small>加工が許可された素材をご利用ください。</small><button type="button" id="extract">再読み取り</button></div>
           <div role="status" id="parse-result"></div>
@@ -63,14 +63,23 @@
             <p class="hint">使いたい候補をタップして置き換えられます。</p>
             <div id="proposals"></div>
           </div>
-          <label for="title" id="title-label">商品名</label>
+          <div class="edit-line">
+            <label for="title" id="title-label">商品名</label>
+            <button type="button" data-revert="title" hidden>候補に戻す</button>
+          </div>
           <input id="title" required placeholder="表示する名前">
           <div id="product-fields">
-            <label for="price">商品価格（円） <em>任意</em></label>
+            <div class="edit-line">
+              <label for="price">商品価格（円） <em>任意</em></label>
+              <button type="button" data-revert="price" hidden>候補に戻す</button>
+            </div>
             <input id="price" type="text" inputmode="numeric" placeholder="例：1,280" aria-describedby="price-hint price-error">
             <div id="price-error" role="alert"></div>
             <p id="price-hint" class="hint">掲載先で最新の価格を確認してください。自動更新はありません。不明なら空欄にできます。</p>
-            <label for="description">紹介文 <em>任意</em></label>
+            <div class="edit-line">
+              <label for="description">紹介文 <em>任意</em></label>
+              <button type="button" data-revert="description" hidden>候補に戻す</button>
+            </div>
             <textarea id="description" rows="3" placeholder="商品の特徴をひとこと"></textarea>
             <div class="pair">
               <div><div class="category-label"><label for="category">カテゴリー</label><button type="button" id="find-category">検索</button></div><select id="category" required><option value="">選択してください</option></select></div>
@@ -107,7 +116,10 @@
           </details>
           <label class="check"><input type="checkbox" id="enabled" checked>カタログに表示する</label>
           <div role="alert" id="error"></div>
-          <div class="submit-bar"><button type="submit" id="save" class="primary">一覧に追加</button></div>
+          <div class="submit-bar">
+            <button type="button" id="review">内容を確認</button>
+            <button type="submit" id="save" class="primary">一覧に追加</button>
+          </div>
         </form>
       </section>
       <section id="list-panel">
@@ -127,6 +139,19 @@
     <div class="row"><h2 id="pick-title">カテゴリー検索</h2><button class="close">閉じる</button></div>
     <input type="search" id="needle" placeholder="例：イヤホン、食品、旅行" aria-label="大分類と小分類を検索">
     <div id="choices"></div>
+  </dialog>
+  <dialog id="review-dialog" aria-labelledby="review-title">
+    <div class="row"><h2 id="review-title">登録前の確認</h2><button class="close">閉じる</button></div>
+    <p class="hint">直したい項目をタップして編集できます。</p>
+    <div class="review-card">
+      <button type="button" data-edit="title"><small>商品名</small><strong id="review-name"></strong></button>
+      <button type="button" data-edit="price"><small>商品価格</small><strong id="review-price"></strong></button>
+      <button type="button" data-edit="description"><small>紹介文</small><span id="review-text"></span></button>
+      <button type="button" data-edit="category"><small>カテゴリー</small><span id="review-category"></span></button>
+      <button type="button" data-edit="url"><small>リンク先</small><span id="review-link"></span></button>
+    </div>
+    <p class="hint" id="review-note"></p>
+    <button type="button" class="primary" id="review-save">一覧に追加</button>
   </dialog>
   <dialog id="handoff" aria-labelledby="handoff-title">
     <div class="row"><h2 id="handoff-title">GitHubに反映</h2><button class="close">閉じる</button></div>

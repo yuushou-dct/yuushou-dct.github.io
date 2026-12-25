@@ -64,6 +64,30 @@ _VOID = set('area base br col embed hr img input link meta param source track wb
 _SKIP = re.compile(r'recommend|related[-_ ]?(?:item|product)|similar[-_ ]?(?:item|product)|upsell|recently[-_ ]?viewed|sponsored', re.I)
 _CORE = {'coreprice_feature_div', 'corepricedisplay_desktop_feature_div', 'corepricedisplay_mobile_feature_div'}
 _PRICE_IDS = {'priceblock_ourprice', 'priceblock_dealprice', 'priceblock_saleprice'}
+_DETAILS = {'productdescription', 'featurebullets', 'productfeatures', 'itemdescription',
+            'productdetaildescription', 'productoverview', 'productsummary'}
+_HIDDEN = re.compile(r'(?:^|[-_ ])(?:hidden|d-none|sr-only|promotion|promo|coupon|advertisement|'
+                     r'navigation|breadcrumb|reviews?|cross-sell|ranking)(?:[-_ ]|$)', re.I)
+_PROMO = re.compile(r'送料無料|送料込み|クーポン|ポイント|セール|割引|キャンペーン|'
+                    r'カート|購入する|詳しくはこちら|さらに表示|もっと見る|ランキング|おすすめ商品|'
+                    r'お気に入り|レビュー|[0-9０-９,，]+\s*円|[¥￥]|[%％]\s*off|https?://', re.I)
+
+
+def _details_text(lines, title):
+    """Keep the product's own sentences or bullet text, in document order."""
+    parts = []
+    for raw in re.split(r'\n|(?<=[。！？!?])', lines[:8192]):
+        text = _clean(raw, 1024).lstrip('・●■◆ ')
+        if (len(text) < 5 or text.rstrip('。') == title or _PROMO.search(text)
+                or text in {'この商品について', '商品の説明', '商品の特徴', '製品について', 'About this item'}):
+            continue
+        if not text.endswith(('。', '！', '？', '!', '?', '.')):
+            text += '。'
+        if text not in parts:
+            parts.append(text)
+        if sum(map(len, parts)) >= 108:
+            break
+    return _description(''.join(parts))
 
 
 class _Page(HTMLParser):
@@ -74,6 +98,8 @@ class _Page(HTMLParser):
         self.stack = []
         self.skip = self.core = self.brand = False
         self.capture = None
+        # None outside a description, False in a hidden/control subtree, list inside.
+        self.details = None
         self.products = 0
 
     def add(self, key, text):
@@ -100,12 +126,28 @@ class _Page(HTMLParser):
         if tag not in _VOID:
             if len(self.stack) >= 256:
                 raise ValueError('HTML nesting limit')
-            self.stack.append((tag, self.skip, self.core, self.brand, self.capture))
+            self.stack.append((tag, self.skip, self.core, self.brand, self.capture, self.details))
             self.skip = self.skip or tag in ('aside', 'footer', 'nav', 'template', 'noscript', 'style', 'del', 's') or bool(_SKIP.search(ident + ' ' + classes))
             self.core = self.core or ident in _CORE
             self.brand = self.brand or prop == 'brand'
         if self.skip:
             return
+        if self.details is not False:
+            if tag not in _VOID and (
+                    tag in ('a', 'script', 'button', 'form', 'select', 'textarea',
+                            'svg', 'h2', 'h3', 'h4', 'h5', 'h6')
+                    or (tag == 'header' and self.details is not None)
+                    or 'hidden' in a or a.get('aria-hidden') == 'true'
+                    or a.get('role') in ('navigation','button','menu')
+                    or _HIDDEN.search(ident + ' ' + classes)
+                    or re.search(r'display\s*:\s*none|visibility\s*:\s*hidden', a.get('style', ''), re.I)):
+                self.details = False
+            elif self.details is None and tag in ('section', 'div', 'p', 'ul', 'ol', 'article', 'span'):
+                if any(token.replace('-', '').replace('_', '') in _DETAILS
+                       for token in [ident, *classes.split()]):
+                    self.details = []
+            elif self.details is not None and tag in ('p', 'div', 'li', 'br'):
+                self.details.append('\n')
         if tag == 'html':
             self.add('lang', a.get('lang'))
         if tag == 'script':
@@ -123,7 +165,7 @@ class _Page(HTMLParser):
         key = ''
         if prop in ('price', 'pricecurrency', 'name', 'description', 'brand', 'image'):
             key = 'micro:' + ('brand' if prop == 'name' and self.brand else prop)
-        elif tag in ('title', 'h1') or ident == 'producttitle':
+        elif tag == 'title' or ((tag == 'h1' or ident == 'producttitle') and self.details is not False):
             key = 'title' if tag == 'title' else 'h1'
         elif ident == 'landingimage':
             key = 'micro:image'
@@ -139,12 +181,20 @@ class _Page(HTMLParser):
     def handle_data(self, data):
         if not self.skip and self.capture:
             self.capture[1].append(data)
+        if not self.skip and isinstance(self.details, list):
+            self.details.append(data.replace('\n', ' '))
 
     def handle_endtag(self, tag):
         for index in range(len(self.stack)-1, -1, -1):
             if self.stack[index][0] == tag:
                 while len(self.stack) > index:
-                    _, self.skip, self.core, self.brand, previous = self.stack.pop()
+                    closed, self.skip, self.core, self.brand, previous, outer = self.stack.pop()
+                    if isinstance(self.details, list):
+                        if outer is not self.details:
+                            self.add('visible:details', ''.join(self.details))
+                        elif closed in ('p', 'div', 'li'):
+                            self.details.append('\n')
+                    self.details = outer
                     if self.capture and previous is not self.capture:
                         self.add(self.capture[0], ''.join(self.capture[1]))
                     self.capture = previous
@@ -299,6 +349,20 @@ def _title(value):
     return '' if text in {'商品詳細', '商品情報', '製品情報'} else text
 
 
+def _model_title(page, title):
+    model = unicodedata.normalize('NFKC', title).upper()
+    if not re.fullmatch(r'(?=.*[A-Z])(?=.*[0-9])[A-Z0-9_-]{3,32}', model):
+        return title
+    token = re.compile(r'(?<![A-Z0-9_-])' + re.escape(model) + r'(?![A-Z0-9_-])')
+    for key in ('h1', 'og:title', 'twitter:title', 'title'):
+        for value in page.meta[key]:
+            longer = _title(value)
+            if (len(title) < len(longer) <= 80 and not _PROMO.search(longer)
+                    and token.search(unicodedata.normalize('NFKC', longer).upper())):
+                return longer
+    return title
+
+
 def _copy(page, product):
     title = _title(product.get('name')) or _title(page.first('og:title', 'twitter:title', 'h1', 'micro:name', 'title'))
     # Some shops emit a second, incomplete Product node for the same item.
@@ -309,15 +373,22 @@ def _copy(page, product):
                           and not n.get('url') and _title(n.get('name')) == title)
     for key in ('og:description', 'description', 'twitter:description', 'micro:description'):
         candidates.extend(page.meta[key])
+    model = title
+    title = _model_title(page, title)
     short = ''
     for value in candidates:
         text = _description(value)
-        if not text or text.rstrip('。') == title or text in {'商品説明', '商品詳細'}:
+        if not text or text.rstrip('。') in (title, model) or text in {'商品説明', '商品詳細'}:
             continue
         if len(text) >= 24 and not text.endswith('…'):
             return title, text
         if not short or (short.endswith('…') and not text.endswith('…')):
             short = text
+    if not short and title and page.first('og:type').lower() not in ('article', 'blog'):
+        for block in page.meta['visible:details']:
+            description = _details_text(block, title)
+            if description:
+                return title, description
     return title, short
 
 

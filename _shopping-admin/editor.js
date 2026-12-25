@@ -63,6 +63,30 @@ let reading
 let timer
 let currentLink
 const autoFilled = new Set()
+const revertButtons = [...document.querySelectorAll('[data-revert]')]
+let candidates = {}
+function updateRevert() {
+  for (const button of revertButtons) {
+    const field = button.dataset.revert
+    const value = candidates[field]
+    const current = field === 'price' ? Links.price($(field).value) : $(field).value
+    button.hidden = type !== 'products' || value == null || value === '' || current === value
+  }
+}
+function useCandidate(field) {
+  put(field,candidates[field])
+  if (field === 'category') put('sub',candidates.sub)
+  protect(field)
+  dirty = true
+  $('proposals').querySelector('[data-choice="' + field + '"]')?.remove()
+  $('alternatives').hidden = !$('proposals').childElementCount
+  updateRevert()
+}
+for (const button of revertButtons) {
+  const field = button.dataset.revert
+  button.ariaLabel = labels[field] + 'を自動入力の候補に戻す'
+  button.onclick = () => useCandidate(field)
+}
 function cancelLookup() {
   clearTimeout(timer)
   reading?.abort()
@@ -87,6 +111,7 @@ function put(field,value) {
 }
 function propose(info) {
   const values = {...Suggestions.from(info),image:Links.image(info.image)}
+  candidates = values
   const choices = $('proposals')
   choices.replaceChildren()
   for (const field of Object.keys(labels)) {
@@ -101,13 +126,8 @@ function propose(info) {
     if (empty || String(value) === $(field).value) continue
     if (field === 'sub' && values.category !== $('category').value) continue
     if (field === 'price' && Links.price($('price').value) === value) continue
-    const button = action(field === 'price' ? Links.priceText(value) : value, () => {
-      put(field,value)
-      if (field === 'category') put('sub',values.sub)
-      dirty = true
-      button.remove()
-      $('alternatives').hidden = !choices.childElementCount
-    })
+    const button = action(field === 'price' ? Links.priceText(value) : value, () => useCandidate(field))
+    button.dataset.choice = field
     button.type = 'button'
     const label = document.createElement('span')
     label.textContent = labels[field]
@@ -115,6 +135,7 @@ function propose(info) {
     choices.append(button)
   }
   $('alternatives').hidden = !choices.childElementCount
+  updateRevert()
   return values
 }
 async function readProduct(url,link) {
@@ -135,10 +156,16 @@ async function readProduct(url,link) {
     }
     const info = result.metadata
     // Keep the ad asset and original URL, even if a separate source was used.
-    const values = propose({...info, title:info.title || link.title, image:link.image || info.image})
+    const pasted = Suggestions.from(link)
+    const page = Suggestions.from(info)
+    const values = propose({...info, title:info.title || link.title, image:link.image || info.image,
+      description:info.description || link.description, price:page.price ?? pasted.price})
     dirty = true
-    const notice = values.price == null ? info.priceNote || '価格は掲載先でご確認ください。' : '価格と内容をご確認ください。'
-    message('parse-result',result.source + ' から候補を取得しました。' + notice + 'すべて編集できます。')
+    let notice = '下の各項目を編集できます。'
+    if (values.price == null) notice = info.priceNote || '価格は取得できませんでした。必要に応じて入力してください。'
+    else if (page.price == null) notice = '価格は貼り付けた文章から読み取りました。掲載先でご確認ください。'
+    else if (pasted.price != null && page.price !== pasted.price) notice = '貼り付けた価格と異なります。商品ページの価格を候補にしました。'
+    message('parse-result',result.source + ' から候補を取得しました。' + notice)
   } catch {
     if (reading === request) message('parse-result','読み取れませんでした。再試行するか、手入力してください。',true)
   } finally {
@@ -146,6 +173,7 @@ async function readProduct(url,link) {
     if (reading === request) {
       reading = null
       $('parse-result').removeAttribute('aria-busy')
+      if ($('review-dialog').open) renderReview()
     }
   }
 }
@@ -170,7 +198,13 @@ function extract(retry = false) {
   cancelLookup()
   try {
     const raw = $('paste').value
-    const link = raw.trim() ? Links.parse(raw) : Links.parse($('url').value)
+    let link
+    try {
+      link = Links.parse(raw.trim() ? raw : $('url').value)
+    } catch (err) {
+      link = type === 'products' && Suggestions.shared(raw)
+      if (!link) throw err
+    }
     const changedLink = currentLink?.url !== link.url || lastPaste !== raw
     if (changedLink) {
       $('lookup-url').value = ''
@@ -193,6 +227,8 @@ function extract(retry = false) {
     updateMedia()
     return true
   } catch (e) {
+    candidates = {}
+    updateRevert()
     message('parse-result',e.message,true)
     return false
   }
@@ -201,6 +237,9 @@ function chooseType(nextType) {
   cancelLookup()
   type = nextType
   const product = type === 'products'
+  $('review').hidden = !product
+  $('paste-label').textContent = product ? '商品リンクを貼り付けて自動入力' : '広告リンク・タグの貼り付け'
+  updateRevert()
   $('alternate').hidden = $('auto-hint').hidden = !product
   $('extract').textContent = product ? '再読み取り' : '自動入力'
   $('category').required = product
@@ -212,6 +251,7 @@ function chooseType(nextType) {
 function setForm(nextType, item = null) {
   protectedFields.clear()
   currentLink = null
+  candidates = {}
   autoFilled.clear()
   $('alternate').open = false
   $('entry').reset()
@@ -269,6 +309,38 @@ function checkDraft() {
   if ($('draft').hidden) return true
   status('先に、前回の編集内容を復元するか破棄してください。',true)
   return false
+}
+function renderReview() {
+  const amount = $('price').value.trim()
+  const invalid = amount && Links.price(amount) === null
+  const url = Links.url($('url').value)
+  $('review-name').textContent = $('title').value.trim() || '商品名を入力してください'
+  $('review-price').textContent = invalid ? '金額を確認してください' : Links.priceText(amount)
+  $('review-price').classList.toggle('unknown',!amount || !!invalid)
+  $('review-text').textContent = $('description').value.trim() || '紹介文なし'
+  $('review-category').textContent = [$('category').value,$('sub').value].filter(Boolean).join(' / ') || 'カテゴリーを選んでください'
+  $('review-link').textContent = url ? new URL(url).hostname : 'リンクを入力してください'
+  const busy = $('parse-result').hasAttribute('aria-busy')
+  $('review-save').disabled = busy
+  $('review-save').textContent = busy ? '読み取り中…' : $('save').textContent
+  $('review-note').textContent = busy ? '商品ページを確認しています。' :
+    $('enabled').checked ? '商品名・価格・紹介文を掲載先と照らし合わせてください。' : 'この商品は非表示で保存します。'
+}
+$('review').onclick = () => {
+  renderReview()
+  $('review-dialog').showModal()
+}
+for (const button of document.querySelectorAll('[data-edit]')) {
+  button.onclick = () => {
+    $('review-dialog').close()
+    const input = $(button.dataset.edit)
+    input.focus({preventScroll:true})
+    input.scrollIntoView({block:'center'})
+  }
+}
+$('review-save').onclick = () => {
+  $('review-dialog').close()
+  $('entry').requestSubmit($('save'))
 }
 function changed(text) {
   const json = JSON.stringify(data)
@@ -460,6 +532,7 @@ $('file').onchange = async () => {
 $('entry').oninput = event => {
   dirty = true
   protect(event.target.id)
+  updateRevert()
   message('error','')
 }
 $('price').oninput = clearPriceError

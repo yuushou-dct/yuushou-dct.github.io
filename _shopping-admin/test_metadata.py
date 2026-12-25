@@ -157,5 +157,58 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(extract(markup, URL), {'title':'ステンレスマグ', 'price':1760,
                          'description':'持ち運びに便利なふた付きのマグカップです。'})
 
+    def test_item_heading_in_header(self):
+        markup = ('<header><h1>ふた付きケトル</h1></header>'
+                  '<div class="product-description"><header>商品の紹介文</header>木製の持ち手です。</div>')
+        self.assertEqual(extract(markup, URL), {'title':'ふた付きケトル', 'description':'木製の持ち手です。'})
+
+    def test_visible_description_only_when_needed(self):
+        for attr in ('id="productDescription"', 'class="rte product-description"',
+                     'class="product__description rte"'):
+            with self.subTest(attr=attr):
+                markup = f"""<div {attr}>
+                  <h2>商品の説明</h2><p>持ち手に<b>天然木</b>を使用しています。</p>
+                  <p>長さは約30cmです。</p></div>"""
+                result = extract(product({'price': '1200円'}) + markup, URL)
+                self.assertEqual(result['price'], 1200)
+                self.assertEqual(result['description'], '持ち手に天然木を使用しています。長さは約30cmです。')
+                meta = ld({'@type':'Product', 'name':'商品名', 'description':'詳しい説明です。'})
+                self.assertEqual(extract(meta + markup, URL)['description'], '詳しい説明です。')
+
+    def test_feature_bullets_skip_controls_and_promotions(self):
+        markup = """
+          <h1>軽量マグ</h1>
+          <nav><div class="product-description">非表示の商品</div></nav>
+          <div id="feature-bullets">
+            <h3>この商品について</h3>
+            <div hidden>非表示の項目</div><p aria-hidden="true">装飾用の文言</p>
+            <p style="Display: none">非表示の説明</p>
+            <button>この商品を購入</button><a>トップページへ</a>
+            <ul><li>送料無料！ポイント10倍。</li>
+                <li><span>ふた付きで持ち運びに便利</span></li>
+                <li>保温・保冷に対応しています。</li></ul>
+            <script>var foo = "見せないデータ";</script>
+          </div>"""
+        result = extract(markup, URL)
+        self.assertEqual(result['description'], 'ふた付きで持ち運びに便利。保温・保冷に対応しています。')
+        self.assertNotIn('price', result)
+
+    def test_no_general_page_or_recommendation_scraping(self):
+        block = '<div class="product-description">チタン製のカップです。</div>'
+        for markup in ('<h1>カップ</h1><div class="recommended">' + block + '</div>',
+                       '<h1>カップ</h1><div class="description">チタン製のカップです。</div>',
+                       '<meta property="og:type" content="article"><h1>旅行記</h1>' + block,
+                       '<title>検索結果</title>' + block, block):
+            self.assertNotIn('description', extract(markup, URL))
+
+    def test_model_title_uses_exact_match(self):
+        markup = ld({'@type':'Product', 'name':'ABC-100', 'description':'ABC-100'})
+        detail = '<div class="product-description">単三電池で動作します。</div>'
+        h1 = '<h1>卓上ラジオ ABC-100</h1>'
+        self.assertEqual(extract(markup + h1 + detail, URL),
+                         {'title':'卓上ラジオ ABC-100','description':'単三電池で動作します。'})
+        for title in ('卓上ラジオ ABC-1000', '卓上ラジオ ABC-100-S', '送料無料 ABC-100'):
+            self.assertEqual(extract(markup + '<h1>' + title + '</h1>', URL)['title'], 'ABC-100')
+
 if __name__ == '__main__':
     unittest.main()

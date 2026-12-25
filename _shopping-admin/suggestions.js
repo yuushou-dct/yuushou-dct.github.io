@@ -124,5 +124,39 @@ const Suggestions = (() => {
     const category = match.category || !metadata.pageTitle ? match : classify(clean(metadata.pageTitle))
     return {title, description, brand:text(metadata.brand), price:price(metadata), ...category}
   }
-  return {from, destination}
+
+  // スマホの共有テキスト専用。計測用の URL には正規化やデコードをかけない。
+  function shared(raw) {
+    if (typeof raw !== 'string' || raw.length > 12288) return null
+    const found = [...raw.matchAll(/<\s*(https:\/\/[^\s<>]+)\s*>|https:\/\/[^\s<>]+/gi)]
+    if (found.length !== 1) return null
+    const {index, 0:token, 1:wrapped} = found[0]
+    const url = Links.url(wrapped || token)
+    if (!url || url.length > 8192 || /(?:^|[^=?&])https?:\/\//i.test(url.slice(8))) return null
+    const before = raw.slice(0, index)
+    if (!wrapped && before && !/[\s:：]$/.test(before)) return null
+    const body = before.replace(/(?:^|\s)(?:商品リンク|商品ページ|リンク|URL)[ \t]*[:：]?[ \t]*$/i, '') + '\n' + raw.slice(index + token.length)
+    if (body.length > 4096 || /[<>]|\w+:\/\/|(?:javascript|data|mailto):/i.test(body)) return null
+
+    let title = ''
+    let amount = null
+    const details = []
+    for (const row of body.split(/[\r\n]+/).map(text).filter(Boolean)) {
+      const line = row.replace(/^(?:商品名|タイトル)\s*[:：]\s*/, '')
+      const desc = /^(?:商品説明|説明|紹介文)\s*[:：]\s*/
+      const standalone = /^(?:(?:販売価格|税込価格|価格|特価)\s*:?\s*)?(?:¥\s*[\d,]+(?:\s*円)?|[\d,]+\s*円)\s*(?:\(?税込\)?)?$/.test(key(line))
+      if (standalone || (!title && !desc.test(line))) {
+        const candidate = price({title:line})
+        if (candidate !== null) amount = candidate
+      }
+      if (standalone || /^(?:送料|割引|値引|クーポン|ポイント|価格|販売価格|税込価格)\s*[:：]/.test(line)) continue
+      if (!title && !desc.test(line)) title = clean(line)
+      else if (!/[¥￥円]/.test(line)) details.push(line.replace(desc, ''))
+    }
+    // 本文全体に複数金額や割引の記述がある場合は価格を推測しない。
+    if (amount !== price({title:body}) || /予算|お得|割引|割り引|値引|値下げ|(?:^|[^a-z])off\b|キャッシュバック|手数料|配送料|差額|相当|割安/i.test(body)) amount = null
+    const short = name(title)
+    return {url, title:short, price:amount, description:summary(details.join(' '), title, short), image:'', pixel:''}
+  }
+  return {from, destination, shared}
 })()

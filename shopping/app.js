@@ -1,10 +1,13 @@
 'use strict'
 const $ = selector => document.querySelector(selector)
-const products = catalog.products.filter(item => item.enabled !== false && item.title && Links.url(item.url))
-const banners = catalog.banners.filter(item => item.enabled !== false && item.title && Links.url(item.url))
+// The editor can supply its in-memory draft to a same-origin frame.
+const draftPreview = window.frameElement?.catalogPreview
+const source = draftPreview || catalog
+const products = source.products.filter(item => item.enabled !== false && item.title && Links.url(item.url))
+const banners = source.banners.filter(item => item.enabled !== false && item.title && Links.url(item.url))
 const departments = new Map(categories.map(c => [c.name, c]))
 let favorites = new Set()
-try { favorites = new Set(JSON.parse(localStorage.yuushouShopping || '[]')) } catch {}
+try { if (!draftPreview) favorites = new Set(JSON.parse(localStorage.yuushouShopping || '[]')) } catch {}
 let state
 let results = []
 const pageSize = 30
@@ -50,12 +53,12 @@ function navigate(next = {}) {
   const url = new URL(location.href)
   if (location.protocol === 'file:') url.hash = params.toString()
   else url.search = params.toString()
-  history.pushState(null, '', url)
-  render()
+  if (!draftPreview) history.pushState(null, '', url)
+  render(draftPreview ? params : null)
   window.scrollTo(0, 0)
 }
-function readState() {
-  const p = new URLSearchParams(location.protocol === 'file:' ? location.hash.slice(1) : location.search)
+function readState(params) {
+  const p = params || new URLSearchParams(location.protocol === 'file:' ? location.hash.slice(1) : location.search)
   const department = departments.get(p.get('cat'))
   const cat = department?.name || ''
   const sub = department?.subs.includes(p.get('sub')) ? p.get('sub') : ''
@@ -99,8 +102,15 @@ function setupNavigation() {
     const selected = $('#groups [aria-pressed=true]')
     listCategories(selected === $('#groups').firstChild ? '' : selected.textContent)
   }
+  const input = $('#query')
+  const placeholder = input.placeholder
+  new ResizeObserver(([entry]) => {
+    const width = entry.contentRect.width
+    input.placeholder = width < 182 ? '商品を検索' : width < 300 ? '商品名・ブランドで検索' : placeholder
+  }).observe(input)
   $('#search').onsubmit = e => {
     e.preventDefault()
+    input.blur()
     const cat = $('#scope').value
     navigate({q: $('#query').value.trim(), cat, sub: state.cat === cat ? state.sub : '', fav: state.fav})
   }
@@ -121,7 +131,7 @@ function setupNavigation() {
   }
   $('#sort').onchange = listProducts
   $('#more').onclick = appendProducts
-  window.onpopstate = render
+  window.onpopstate = () => render()
 }
 function suggest() {
   const q = $('#query').value.trim()
@@ -152,6 +162,7 @@ function openDirectory() {
   $('#category-search').value = ''
   listCategories()
   $('#directory').showModal()
+  $('#groups').scrollLeft = 0
   if (matchMedia('(pointer:fine)').matches) $('#category-search').focus()
 }
 function listCategories(group = '') {
@@ -190,6 +201,10 @@ function listCategories(group = '') {
 function affiliateLink(item) {
   const a = node('a')
   a.href = Links.url(item.url)
+  if (draftPreview) a.onclick = event => {
+    event.preventDefault()
+    alert('下書きプレビューでは広告先に移動しません。')
+  }
   a.target = '_blank'
   a.rel = 'sponsored nofollow noopener'
   return a
@@ -208,7 +223,7 @@ const impressions = new IntersectionObserver(entries => {
   }
 })
 function observe(el, item) {
-  if (location.protocol !== 'https:' || !Links.url(item.pixel)) return
+  if (draftPreview || location.protocol !== 'https:' || !Links.url(item.pixel)) return
   el.dataset.pixel = item.pixel
   impressions.observe(el)
 }
@@ -281,7 +296,7 @@ function productCard(p) {
   const heart = btn('', () => {
     if (favorites.has(p.id)) favorites.delete(p.id)
     else favorites.add(p.id)
-    try { localStorage.yuushouShopping = JSON.stringify([...favorites]) } catch {}
+    try { if (!draftPreview) localStorage.yuushouShopping = JSON.stringify([...favorites]) } catch {}
     heart.ariaPressed = String(favorites.has(p.id))
     if (state.fav) listProducts()
   }, 'heart')
@@ -322,9 +337,9 @@ function listProducts() {
   }
   appendProducts()
 }
-function render() {
+function render(params) {
   closeOverlays()
-  state = readState()
+  state = readState(params)
   const {cat, sub, q, fav, home} = state
   const c = departments.get(cat)
   $('#scope').value = cat
@@ -353,6 +368,8 @@ function render() {
     }
   }
   if (q) chips.prepend(btn('検索を解除 ×', () => navigate({...state, q:''}), 'chip'))
+  const selected = chips.querySelector('[aria-pressed=true]')
+  chips.scrollLeft = sub && selected ? selected.offsetLeft - chips.offsetLeft - 10 : 0
   const related = $('#matches')
   related.replaceChildren()
   if (q && !cat && !fav) {

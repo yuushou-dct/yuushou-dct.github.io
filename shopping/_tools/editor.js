@@ -13,6 +13,18 @@ let dirty = false
 let lastExport = JSON.stringify(data)
 let draft = ''
 let lastPaste = ''
+let base = JSON.stringify(data)
+const mobile = matchMedia('(max-width:850px)')
+function switchPanel(name) {
+  $('panels').dataset.view = name
+  $('to-form').ariaPressed = String(name === 'form')
+  $('to-list').ariaPressed = String(name === 'list')
+  if (mobile.matches) window.scrollTo(0,0)
+}
+$('to-list').onclick = () => switchPanel('list')
+$('to-form').onclick = () => switchPanel('form')
+for (const close of document.querySelectorAll('.close')) close.onclick = () => close.closest('dialog').close()
+
 
 function message(id, text, failed = false) {
   $(id).textContent = text
@@ -20,7 +32,7 @@ function message(id, text, failed = false) {
 }
 function status(text, failed = false) {
   message('status', text, failed)
-  $('status').scrollIntoView({block:'nearest'})
+  if (!mobile.matches || failed) $('status').scrollIntoView({block:'nearest'})
 }
 function fillSubs() {
   $('sub').replaceChildren(new Option('指定なし',''))
@@ -104,6 +116,7 @@ function changed(text) {
   const json = JSON.stringify(data)
   try {
     localStorage.setItem(key, json)
+    localStorage.setItem(key + '-base',base)
     status(text + '　この端末に下書きを保存しました。')
   } catch {
     status(text + '　下書きを自動保存できません。data.js を保存してください。',true)
@@ -128,6 +141,7 @@ $('entry').onsubmit = event => {
   else data[type].unshift(item)
   $('filter').value = ''
   setForm(type)
+  switchPanel('list')
   changed('「' + item.title + '」を一覧に反映しました。')
 }
 function action(name, fn, disabled = false, label = name) {
@@ -141,6 +155,7 @@ function action(name, fn, disabled = false, label = name) {
 function renderList() {
   const list = $('entries')
   list.replaceChildren()
+  $('total').textContent = data.products.length + data.banners.length
   $('counts').textContent = '商品 ' + data.products.length + '件　バナー ' + data.banners.length + '件'
   const q = $('filter').value.trim().normalize('NFKC').toLowerCase()
   for (const kind of types) {
@@ -169,6 +184,7 @@ function renderList() {
       buttons.append(
         action('編集', () => {
           if (!canLeave()) return
+          switchPanel('form')
           setForm(kind,item)
           $('form-title').scrollIntoView({block:'start'})
         }),
@@ -217,11 +233,13 @@ function parseData(source) {
   }
   return result
 }
-function loadData(source) {
+function loadData(source, previousBase = null) {
   try {
     const incoming = parseData(source)
-    if (!canLeave() || !confirm('一覧全体を商品 ' + incoming.products.length + '件、バナー ' + incoming.banners.length + '件に置き換えますか？')) return
+    if (!canLeave() || !confirm('この端末の一覧と下書きを商品 ' + incoming.products.length + '件、バナー ' + incoming.banners.length + '件に置き換えますか？')) return
     data = incoming
+    base = previousBase || JSON.stringify(data)
+    switchPanel('list')
     $('filter').value = ''
     $('draft').hidden = true
     setForm('products')
@@ -231,6 +249,7 @@ function loadData(source) {
 function exportData() {
   if (!checkDraft()) return ''
   if (dirty) {
+    switchPanel('form')
     status('入力中の内容があります。「一覧に追加」「変更を反映」または「入力クリア」を押してください。',true)
     return ''
   }
@@ -290,10 +309,14 @@ for (const kind of types) $(kind).onclick = () => {
   chooseType(kind)
 }
 $('reset').onclick = () => { if (canLeave()) setForm(type) }
-$('restore').onclick = () => loadData(draft)
+$('restore').onclick = () => {
+  let previousBase
+  try { previousBase = localStorage.getItem(key + '-base') } catch {}
+  loadData(draft, previousBase || base)
+}
 $('dismiss').onclick = () => {
   if (!confirm('前回の下書きを破棄しますか？')) return
-  try { localStorage.removeItem(key) } catch {}
+  try { localStorage.removeItem(key); localStorage.removeItem(key + '-base') } catch {}
   $('draft').hidden = true
 }
 window.onbeforeunload = e => {
@@ -308,3 +331,138 @@ try {
   draft = localStorage.getItem(key)
   if (draft && draft !== lastExport) $('draft').hidden = false
 } catch {}
+
+// Search both levels without scrolling through long native select menus.
+function searchCategories() {
+  const normalize = value => value.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96))
+  const terms = normalize($('needle').value.trim()).split(/\s+/)
+  const list = $('choices')
+  list.replaceChildren()
+  for (const category of categories) {
+    const prefix = category.name + ' ' + category.aliases
+    const match = value => terms.every(word => normalize(value).includes(word))
+    const add = sub => {
+      list.append(action(category.name + (sub ? ' / ' + sub : ''), () => {
+        $('category').value = category.name
+        fillSubs()
+        $('sub').value = sub
+        dirty = true
+        $('picker').close()
+      }))
+    }
+    if (match(prefix)) add('')
+    if (terms[0]) {
+      for (const sub of category.subs) {
+        if (match(sub) || (!match(prefix) && match(prefix + ' ' + sub))) add(sub)
+      }
+    }
+  }
+  if (!list.childElementCount) list.textContent = '該当するカテゴリーがありません。'
+  list.scrollTop = 0
+}
+$('find-category').onclick = () => {
+  $('needle').value = ''
+  searchCategories()
+  $('picker').showModal()
+  $('needle').focus()
+}
+$('needle').oninput = searchCategories
+
+// Read only the public development branch. Never submit edits or request tokens.
+async function readBranch() {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(),10000)
+  try {
+    const path = 'https://api.github.com/repos/yuushou-dct/yuushou-dct.github.io/contents/shopping/data.js?ref=shopping-catalog'
+    const response = await fetch(path,{
+      headers: {Accept:'application/vnd.github.raw+json'},
+      signal:controller.signal, credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer'
+    })
+    if (!response.ok) throw new Error('GitHub ' + response.status)
+    return JSON.stringify(parseData(await response.text()))
+  } finally {
+    clearTimeout(timer)
+  }
+}
+$('sync').onclick = async () => {
+  $('sync').disabled = true
+  status('GitHubの作業用ブランチを確認しています。')
+  try {
+    const remote = await readBranch()
+    if (remote === JSON.stringify(data) && $('draft').hidden) {
+      base = remote
+      lastExport = remote
+      status('最新データと一致しています。')
+    } else {
+      status('GitHubから取得しました。')
+      loadData(remote)
+    }
+  } catch {
+    status('GitHubを読み込めませんでした。通信状況を確認して再試行するか、最新の data.js を読み込んでください。',true)
+  } finally {
+    $('sync').disabled = false
+  }
+}
+async function handoff() {
+  const content = exportData()
+  if (!content) return
+  $('output').value = content
+  $('manual').hidden = true
+  $('steps').hidden = true
+  $('summary').textContent = $('counts').textContent + '（非表示を含む）'
+  message('copied','')
+  message('check','作業用ブランチの最新データを確認中…')
+  $('handoff').showModal()
+  const attempt = Symbol()
+  $('handoff').attempt = attempt
+  try {
+    const remote = await readBranch()
+    if (attempt !== $('handoff').attempt) return
+    if (remote === JSON.stringify(data)) {
+      base = remote
+      lastExport = remote
+      message('check','GitHubのデータと一致しています。保存操作は不要です。')
+      return
+    }
+    if (remote !== base) {
+      message('check','GitHubと編集開始時のデータが異なります。上書きを避けるため、下書きをファイルに保存してから「GitHubから読込」で最新の内容を取り込み、変更を加え直してください。',true)
+      return
+    }
+    message('check','確認できました。次の手順で一覧全体を更新します。')
+  } catch {
+    if (attempt !== $('handoff').attempt) return
+    message('check','最新の内容を確認できませんでした。現在のデータと見比べて、ほかの変更を上書きしないようにしてください。',true)
+  }
+  $('steps').hidden = false
+}
+$('github').onclick = $('to-github').onclick = handoff
+$('copy-to-github').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('output').value)
+    message('copied','コピーしました。次はGitHubの編集画面へ進んでください。')
+  } catch {
+    $('manual').hidden = false
+    $('output').focus()
+    $('output').select()
+    $('output').setSelectionRange(0,$('output').value.length)
+    message('copied','自動コピーできません。選択した範囲を手動でコピーしてください。',true)
+  }
+}
+
+// Preview only after a user gesture. Drafts stay in the editor's frame.
+const frame = $('viewer').querySelector('iframe')
+$('view').hidden = location.protocol === 'file:' && !document.getElementById('embedded-shop')
+$('view').onclick = () => {
+  if (!exportData()) return
+  const remoteImages = types.some(t => data[t].some(item => item.enabled && Links.url(item.image)))
+  if (remoteImages && !confirm('外部の広告画像を配信元から読み込んでプレビューしますか？')) return
+  frame.catalogPreview = structuredClone(data)
+  if ($('embedded-shop')) frame.srcdoc = $('embedded-shop').value
+  else frame.src = '../index.html'
+  $('viewer').showModal()
+}
+$('viewer').onclose = () => {
+  frame.removeAttribute('srcdoc')
+  frame.removeAttribute('src')
+  delete frame.catalogPreview
+}

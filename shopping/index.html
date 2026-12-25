@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Yuushou-dct-corporation Shopping | 商品カタログ</title>
   <link rel="stylesheet" href="style.css">
@@ -20,7 +20,7 @@
       </a>
       <form id="search" role="search" autocomplete="off">
         <select id="scope" aria-label="検索対象のカテゴリー"><option value="">すべて</option></select>
-        <input type="search" id="query" placeholder="商品名・ブランド・キーワードで検索" aria-label="検索キーワード" maxlength="120">
+        <input type="search" id="query" placeholder="商品名・ブランド・キーワードで検索" aria-label="検索キーワード" enterkeyhint="search" maxlength="120">
         <button aria-label="検索"><i data-lucide="search"></i></button>
         <div id="suggestions" hidden></div>
       </form>

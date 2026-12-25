@@ -682,17 +682,120 @@ for (const kind of types) $(kind).onclick = () => {
   }
 }
 // A8の公式コードと掲載可否を確認済みの行だけを端末内の下書きに追加。
-function importA8(rows) {
+function imageAd(html) {
+  const ad = Links.parse(html)
+  if (!ad.a8Html || !ad.image) throw new Error('A8.netの商品画像付き公式コードが必要です')
+  return ad
+}
+
+// Keep the submitted markup separate from the editable metadata. Parsing in
+// Links.parse uses an inert template; none of the external assets are mounted.
+function clearBatch() {
+  $('batch-rows').replaceChildren()
+  $('batch-review').hidden = true
+  $('batch-approved').checked = false
+  $('batch-approved').disabled = $('batch-save').disabled = true
+  $('a8-report').textContent = ''
+}
+$('a8-batch').oninput = event => {
+  if (event.target === $('batch-tags')) clearBatch()
+  if (event.target !== $('batch-approved')) $('batch-approved').checked = false
+}
+$('batch-read').onclick = () => {
+  clearBatch()
+  const text = $('batch-tags').value
+  if (!text.trim()) {
+    $('batch-tags').reportValidity()
+    return
+  }
+  // A complete original may span multiple lines, including the tracking pixel.
+  const codes = text.split(/\n(?=[ \t]*<a\s)/i).filter(code => code.trim())
+  const known = new Set(data.products.map(productKey))
+  const list = $('batch-rows')
+  let available = 0
+  for (const [index,html] of codes.entries()) {
+    const line = $('batch-line').content.firstElementChild.cloneNode(true)
+    list.append(line)
+    const check = line.querySelector('[name=include]')
+    const fields = line.querySelector('.batch-fields')
+    const note = line.querySelector('small')
+    const label = line.querySelector('legend span')
+    label.textContent = (index + 1) + '件目'
+    try {
+      const ad = imageAd(html)
+      const info = Suggestions.from(ad)
+      const key = productKey(ad)
+      label.textContent += '　' + new URL(Suggestions.destination(ad.url) || ad.url).hostname
+      if (known.has(key)) throw new Error('商品URLまたは広告リンクの重複')
+      known.add(key)
+      const title = line.querySelector('[name=title]')
+      const category = line.querySelector('[name=category]')
+      title.value = info.title
+      category.add(new Option('選択してください',''))
+      for (const name of departments.keys()) category.add(new Option(name,name))
+      category.value = info.category
+      line.querySelector('[name=price]').value = info.price ?? ''
+      note.textContent = ad.title || 'コードに商品名がありません。商品名と分類を補ってください。'
+      line.read = () => ({
+        html, title:title.value.trim(), category:category.value,
+        price:line.querySelector('[name=price]').value, approved:check.checked,
+        description:title.value.trim() === info.title ? info.description : ''
+      })
+      check.onchange = () => {
+        for (const input of fields.querySelectorAll('input,select')) input.disabled = !check.checked
+      }
+      available++
+    } catch (e) {
+      check.checked = false
+      check.disabled = fields.hidden = true
+      note.textContent = e.message
+      note.className = 'error'
+      line.read = () => ({excluded:e.message})
+    }
+  }
+  $('batch-review').hidden = false
+  $('batch-approved').disabled = $('batch-save').disabled = !available
+  $('a8-report').textContent = codes.length + '件中 ' + available + '件が候補です。まだ登録されていません。'
+}
+$('a8-batch').onsubmit = event => {
+  event.preventDefault()
+  if (!checkDraft() || !$('batch-approved').checked || $('batch-review').hidden) return
+  const rows = [...$('batch-rows').children].map(line => {
+    const entry = line.read()
+    if (!entry) return null
+    if (!entry.approved) entry.excluded ||= '選択なし'
+    if (entry.approved && !entry.title) entry.excluded = '商品名なし'
+    if (entry.approved && !entry.category) entry.excluded = '分類未選択'
+    return {...entry, company:$('batch-company').value, site:$('batch-site').value.trim()}
+  })
+  try {
+    const saved = importA8(rows, true)
+    for (const index of saved) {
+      const line = $('batch-rows').children[index]
+      line.disabled = true
+      line.querySelector('[name=include]').checked = false
+      line.querySelector('[name=include]').disabled = true
+      line.querySelector('legend span').textContent += '　追加済み'
+      line.read = () => null
+    }
+    $('batch-approved').checked = false
+    $('batch-save').disabled = !$('batch-rows').querySelector('[name=include]:enabled')
+  } catch (e) { $('a8-report').textContent = e.message }
+}
+
+function importA8(rows, fromPaste = false) {
+  if (dirty || editing || !checkDraft()) throw new Error('編集中の内容を保存してから取り込んでください。')
   if (!Array.isArray(rows) || !rows.length) throw new Error('商品データをJSONの配列で指定してください。')
-  const accepted = [], errors = [], companies = new Set()
+  const accepted = [], saved = [], errors = [], companies = new Set()
   const known = new Set(data.products.map(productKey))
   const urls = new Set(data.products.map(item => item.url))
   for (const [index,row] of rows.entries()) {
+    if (fromPaste && !row) continue
     try {
+      if (typeof row?.excluded === 'string' && row.excluded) throw new Error(row.excluded)
       if (!row || row.approved !== true) throw new Error('提携・掲載条件の確認待ち')
       if (typeof row.company !== 'string' || !row.company.trim()) throw new Error('会社名なし')
-      const ad = Links.parse(row.html)
-      if (!ad.a8Html || !ad.image) throw new Error('A8.netの商品画像付き公式コードが必要です')
+      const ad = imageAd(row.html)
       if (['title','brand','category','sub','description'].some(field => row[field] != null && typeof row[field] !== 'string')) {
         throw new Error('商品名・ブランド・分類・説明は文字列を指定してください')
       }
@@ -710,8 +813,9 @@ function importA8(rows) {
       urls.add(item.url)
       companies.add(row.company.normalize('NFKC').trim())
       accepted.push(item)
+      saved.push(index)
     } catch (err) {
-      errors.push((index + 1) + '件目　' + err.message)
+      errors.push((index + 1) + '件目　' + (typeof row?.title === 'string' && row.title ? row.title.slice(0,80) + '　' : '') + err.message)
     }
   }
   if (accepted.length) {
@@ -720,6 +824,7 @@ function importA8(rows) {
     changed('A8.netの商品を下書きに追加しました。')
   }
   $('a8-report').textContent = [companies.size + '社・' + accepted.length + '商品を追加、未登録 ' + errors.length + '件',...errors].join('\n')
+  return saved
 }
 $('a8-file').onchange = async event => {
   const file = event.target.files[0]
@@ -727,7 +832,6 @@ $('a8-file').onchange = async event => {
   if (!file || !checkDraft()) return
   try {
     const rows = JSON.parse(await file.text())
-    if (dirty || editing || !checkDraft()) throw new Error('編集中の内容を保存してから取り込んでください。')
     importA8(rows)
   } catch (e) { $('a8-report').textContent = '読み込み失敗　' + e.message }
 }

@@ -185,5 +185,13 @@ dialog p{overflow-wrap:anywhere;margin:10px 0}
   .update-panel strong{font-size:13px}
 }
 #a8-report{white-space:pre-wrap;overflow-wrap:anywhere;max-height:16em;overflow:auto}
+#a8-bulk form{margin:10px 0;padding:12px;background:#fff;border-radius:10px}
+#a8-bulk .check{display:grid;grid-template-columns:auto 1fr;margin:8px 0}
+#a8-bulk label{min-width:0}
+#a8-bulk input:not([type=checkbox]),#a8-bulk select{margin-top:4px}
+#batch-rows fieldset{border:1px solid #e1e4ea;border-radius:9px;margin:6px 0;min-width:0;overflow-wrap:anywhere}
+#batch-rows label,#a8-batch .pair label{margin:0}
+.batch-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.4fr) minmax(0,1fr);gap:8px}
+@media(max-width:700px){.batch-fields,#a8-batch .pair{grid-template-columns:minmax(0,1fr)}}
 #a8-check{background:#fff5e9;padding:2px 14px 12px;border-radius:10px;margin-top:12px}
 input[readonly]{background:#f2f4f7;color:#525d70}

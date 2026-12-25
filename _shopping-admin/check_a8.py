@@ -67,6 +67,44 @@ def check(browser, width):
     report = page.text_content("#a8-report")
     assert "1社・1商品を追加、未登録 5件" in report and report.count("重複") == 2, report
     assert page.evaluate("data.products[0].price") == 1000
+    # Direct multi-paste, including a duplicate, a missing name, a malformed
+    # tracking tag and a user-excluded item. No ad URL is requested here.
+    page.click("#a8-bulk > summary")
+    page.fill("#batch-company", "テスト会社")
+    page.fill("#batch-site", SITE)
+    third = AD.replace('%2F1"', '%2F3"').replace("ABC イヤホン", "DEF イヤホン 2,300円")
+    fourth = AD.replace('%2F1"', '%2F4"').replace("ABC イヤホン", "")
+    fifth = AD.replace('%2F1"', '%2F5"')
+    page.fill("#batch-tags", "\n".join([AD, third, fourth, AD.replace("0.gif","x.gif"), fifth]))
+    page.click("#batch-read")
+    lines = page.locator("#batch-rows fieldset")
+    assert lines.count() == 5
+    assert "重複" in lines.nth(0).inner_text()
+    assert lines.nth(1).locator("[name=price]").input_value() == "2300"
+    assert lines.nth(1).locator("[name=title]").input_value() == "DEF イヤホン"
+    assert lines.nth(3).locator("[name=include]").is_disabled()
+    lines.nth(4).locator("[name=include]").uncheck()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.click("#batch-save")
+    assert page.evaluate("data.products.length") == 2
+    page.check("#batch-approved")
+    page.click("#batch-save")
+    assert "1社・1商品を追加、未登録 4件" in page.text_content("#a8-report")
+    assert lines.nth(1).locator("[name=include]").is_disabled()
+    assert page.evaluate("data.products[0].a8Html") == third
+    assert not page.is_checked("#batch-approved")
+    page.check("#batch-approved")
+    lines.nth(2).locator("[name=title]").fill("XYZ スニーカー")
+    assert not page.is_checked("#batch-approved")
+    lines.nth(2).locator("[name=category]").select_option("靴・シューズ")
+    page.check("#batch-approved")
+    page.click("#batch-save")
+    assert page.evaluate("data.products.length") == 4
+    assert page.evaluate("data.products[0].title") == "XYZ スニーカー"
+    assert not external and not errors, (external, errors)
+    page.fill("#batch-tags", fourth)
+    assert page.is_hidden("#batch-review")
+    page.click("#a8-bulk > summary")
     page.click("#update-products")
     page.wait_for_selector("#update-actions")
     assert "自動取得対象外" in page.text_content("#update-list")
@@ -78,7 +116,7 @@ def check(browser, width):
     assert not external and not errors, (external, errors)
     catalog = page.evaluate("exportData(visibleItems(data))")
     assert "テスト会社" not in catalog
-    assert page.evaluate("parseData(exportData(visibleItems(data))).products[1].a8Html") == AD
+    assert page.evaluate("parseData(exportData(visibleItems(data))).products.at(-1).a8Html") == AD
     page = context.new_page()
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.goto(SITE + "?q=ABC")

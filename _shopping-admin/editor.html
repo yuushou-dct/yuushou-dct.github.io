@@ -51,11 +51,43 @@
         </div>
         <p>全件保存には非表示の項目を含みます。手元のバックアップ専用です。GitHubには「GitHubへ」で表示分だけをコピーしてください。</p>
       </details>
-      <details>
+      <details id="a8-bulk">
         <summary>A8.netの商品をまとめて追加</summary>
-        <p>提携中で掲載先・商品リンク・画像・表示条件を確認済みの商品のみ、専用JSONから下書きに追加します。広告主サイトへの通信はありません。</p>
-        <label for="a8-file">確認済みの商品ファイルを選ぶ</label>
-        <input id="a8-file" type="file" accept=".json,application/json">
+        <p>同じ広告主の画像付き商品リンクをまとめて読み取ります。外部への送信はありません。</p>
+        <form id="a8-batch" autocomplete="off">
+          <div class="pair">
+            <label>広告主名<input id="batch-company" required placeholder="会社名"></label>
+            <label>掲載を許可されたカタログURL<input id="batch-site" type="url" required placeholder="https://example.jp/shopping/" autocapitalize="off"></label>
+          </div>
+          <label for="batch-tags">A8.netの公式広告コード</label>
+          <textarea id="batch-tags" rows="4" required spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="1件分のコード全体を貼り付け、改行して次のコードを貼り付けます"></textarea>
+          <div class="row">
+            <small>ログイン情報や管理画面の内容は入力しないでください。</small>
+            <button type="button" id="batch-read">商品候補を確認</button>
+          </div>
+          <div id="batch-review" hidden>
+            <p>商品名・分類・価格を修正できます。不明な価格は空欄のままにしてください。</p>
+            <div id="batch-rows"></div>
+            <template id="batch-line">
+              <fieldset>
+                <legend><label class="check"><input type="checkbox" name="include" checked><span></span></label></legend>
+                <small></small>
+                <div class="batch-fields">
+                  <label>商品名<input name="title"></label>
+                  <label>カテゴリー<select name="category"></select></label>
+                  <label>価格（円）<input name="price" inputmode="numeric" placeholder="任意"></label>
+                </div>
+              </fieldset>
+            </template>
+            <label class="check"><input type="checkbox" id="batch-approved" required disabled>選択した商品の提携・掲載先・リンク・画像・表示条件を確認済み</label>
+            <button class="primary" id="batch-save" type="submit" disabled>選択した商品を下書きに追加</button>
+          </div>
+        </form>
+        <details>
+          <summary>確認済みのJSONファイルから追加</summary>
+          <label for="a8-file">商品ファイルを選ぶ</label>
+          <input id="a8-file" type="file" accept=".json,application/json">
+        </details>
         <p id="a8-report" role="status"></p>
       </details>
     </div>

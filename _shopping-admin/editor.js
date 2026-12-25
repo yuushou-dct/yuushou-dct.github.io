@@ -56,18 +56,141 @@ function updateMedia() {
   $('photo').removeAttribute('src')
   $('pixel-status').textContent = $('pixel').value ? '（設定済み）' : ''
 }
-function extract() {
+// Only fields suggested for this form may be replaced automatically.
+const labels = {title:'商品名', price:'価格', description:'紹介文', category:'カテゴリー', sub:'小分類', brand:'ブランド', image:'画像'}
+const protectedFields = new Set()
+let reading
+let timer
+let currentLink
+const autoFilled = new Set()
+function cancelLookup() {
+  clearTimeout(timer)
+  reading?.abort()
+  reading = null
+  $('parse-result').removeAttribute('aria-busy')
+  $('alternatives').hidden = true
+  message('parse-result','')
+}
+function protect(field) {
+  if (!Object.hasOwn(labels,field)) return
+  protectedFields.add(field)
+  if (field === 'category' || field === 'sub') {
+    protectedFields.add('category')
+    protectedFields.add('sub')
+  }
+}
+function put(field,value) {
+  $(field).value = value
+  if (field === 'category') fillSubs()
+  if (field === 'price') clearPriceError()
+  if (field === 'image') updateMedia()
+}
+function propose(info) {
+  const values = {...Suggestions.from(info),image:Links.image(info.image)}
+  const choices = $('proposals')
+  choices.replaceChildren()
+  for (const field of Object.keys(labels)) {
+    const value = values[field]
+    const empty = value == null || value === ''
+    if (!protectedFields.has(field)) {
+      if (!empty || autoFilled.has(field)) put(field,empty ? '' : value)
+      if (!empty) autoFilled.add(field)
+      else autoFilled.delete(field)
+      continue
+    }
+    if (empty || String(value) === $(field).value) continue
+    if (field === 'sub' && values.category !== $('category').value) continue
+    if (field === 'price' && Links.price($('price').value) === value) continue
+    const button = action(field === 'price' ? Links.priceText(value) : value, () => {
+      put(field,value)
+      if (field === 'category') put('sub',values.sub)
+      dirty = true
+      button.remove()
+      $('alternatives').hidden = !choices.childElementCount
+    })
+    button.type = 'button'
+    const label = document.createElement('span')
+    label.textContent = labels[field]
+    button.prepend(label)
+    choices.append(button)
+  }
+  $('alternatives').hidden = !choices.childElementCount
+  return values
+}
+async function readProduct(url,link) {
+  const request = new AbortController()
+  reading = request
+  const timeout = setTimeout(() => request.abort(),16000)
   try {
-    const link = Links.parse($('paste').value)
-    $('url').value = link.url
-    if (link.title) $('title').value = link.title
-    $('image').value = link.image
-    $('pixel').value = link.pixel
-    lastPaste = $('paste').value
+    const response = await fetch('./product-info',{
+      method:'POST', signal:request.signal, credentials:'same-origin',
+      headers:{'Content-Type':'application/json','X-Catalog-Editor':'lookup'},
+      body:JSON.stringify({url})
+    })
+    const result = await response.json()
+    if (request !== reading) return
+    if (!response.ok || !result.metadata) {
+      message('parse-result',result.error || '読み取れませんでした。手入力できます。',true)
+      return
+    }
+    const info = result.metadata
+    // Keep the ad asset and original URL, even if a separate source was used.
+    const values = propose({...info, title:info.title || link.title, image:link.image || info.image})
     dirty = true
-    updateMedia()
+    const notice = values.price == null ? info.priceNote || '価格は掲載先でご確認ください。' : '価格と内容をご確認ください。'
+    message('parse-result',result.source + ' から候補を取得しました。' + notice + 'すべて編集できます。')
+  } catch {
+    if (reading === request) message('parse-result','読み取れませんでした。再試行するか、手入力してください。',true)
+  } finally {
+    clearTimeout(timeout)
+    if (reading === request) {
+      reading = null
+      $('parse-result').removeAttribute('aria-busy')
+    }
+  }
+}
+function scheduleLookup(link,retry = false) {
+  const override = $('lookup-url').value.trim()
+  const source = Suggestions.destination(override || link.url)
+  if (!source) {
+    $('alternate').open = true
+    message('parse-result',override ? '取得用に直接の商品URLを指定してください。' :
+      'リンクを設定しました。転送先を確認できないため、下に商品ページのURLを補足するか、手入力してください。')
+    return
+  }
+  if (location.protocol === 'file:' || $('embedded-shop')) {
+    message('parse-result','リンクを設定しました。商品ページを自動で読み取るには本人用プレビューをお使いください。')
+    return
+  }
+  $('parse-result').setAttribute('aria-busy','true')
+  message('parse-result',new URL(source).hostname + ' の商品情報を読み取り中…')
+  timer = setTimeout(() => readProduct(source,link),retry ? 0 : 450)
+}
+function extract(retry = false) {
+  cancelLookup()
+  try {
+    const raw = $('paste').value
+    const link = raw.trim() ? Links.parse(raw) : Links.parse($('url').value)
+    const changedLink = currentLink?.url !== link.url || lastPaste !== raw
+    if (changedLink) {
+      $('lookup-url').value = ''
+      $('alternate').open = false
+      $('url').value = link.url
+      if (raw.trim()) $('pixel').value = link.pixel
+    }
+    currentLink = link
+    lastPaste = raw
+    dirty = true
     message('error','')
-    message('parse-result', '入力しました。名前とリンク先をご確認ください。')
+    if (type === 'products') {
+      if (changedLink) propose(link)
+      scheduleLookup(link,retry)
+    } else {
+      if (link.title) $('title').value = link.title
+      if (raw.trim()) $('image').value = link.image
+      message('parse-result','バナーの名前とリンク先をご確認ください。')
+    }
+    updateMedia()
     return true
   } catch (e) {
     message('parse-result',e.message,true)
@@ -75,8 +198,11 @@ function extract() {
   }
 }
 function chooseType(nextType) {
+  cancelLookup()
   type = nextType
   const product = type === 'products'
+  $('alternate').hidden = $('auto-hint').hidden = !product
+  $('extract').textContent = product ? '再読み取り' : '自動入力'
   $('category').required = product
   $('product-fields').hidden = !product
   $('banner-fields').hidden = product
@@ -84,6 +210,10 @@ function chooseType(nextType) {
   $('title-label').textContent = product ? '商品名' : 'バナー名（画像の代替テキスト）'
 }
 function setForm(nextType, item = null) {
+  protectedFields.clear()
+  currentLink = null
+  autoFilled.clear()
+  $('alternate').open = false
   $('entry').reset()
   chooseType(nextType)
   editing = item
@@ -91,7 +221,7 @@ function setForm(nextType, item = null) {
   $('form-title').textContent = item ? '登録内容を編集' : '新しく登録'
   $('save').textContent = item ? '変更を反映' : '一覧に追加'
   $('reset').textContent = item ? '編集を終了' : '入力クリア'
-  $('extra').open = Boolean(item?.description || item?.brand || item?.keywords)
+  $('extra').open = Boolean(item?.brand || item?.keywords)
   $('tracking').open = false
   if (item && product) $('category').value = item.category
   fillSubs()
@@ -99,6 +229,10 @@ function setForm(nextType, item = null) {
     for (const field of fields[type]) $(field).value = item[field] || ''
     if (product) $('price').value = item.price ?? ''
     $('enabled').checked = item.enabled !== false
+    currentLink = {url:item.url,pixel:item.pixel}
+    for (const field of Object.keys(labels)) {
+      if ($(field).value) protect(field)
+    }
   }
   clearPriceError()
   updateMedia()
@@ -323,14 +457,37 @@ $('file').onchange = async () => {
   $('file').value = ''
   try { loadData(await file.text()) } catch { status('ファイルを読み込めません。',true) }
 }
-$('entry').oninput = () => { dirty = true; message('error','') }
+$('entry').oninput = event => {
+  dirty = true
+  protect(event.target.id)
+  message('error','')
+}
 $('price').oninput = clearPriceError
 $('category').onchange = fillSubs
 $('paste').oninput = () => {
   if ($('paste').value.trim()) extract()
-  else message('parse-result','')
+  else cancelLookup()
 }
-$('extract').onclick = extract
+$('extract').onclick = () => extract(true)
+$('url').oninput = () => {
+  $('paste').value = lastPaste = ''
+  if (type !== 'products') return
+  cancelLookup()
+  if (currentLink?.pixel && $('pixel').value === currentLink.pixel) $('pixel').value = ''
+  $('lookup-url').value = ''
+  currentLink = null
+  propose({})
+  if (Links.url($('url').value)) extract()
+}
+$('lookup-url').oninput = () => {
+  if (!currentLink || type !== 'products') {
+    message('parse-result','先に掲載するリンクを貼り付けてください。',true)
+    return
+  }
+  cancelLookup()
+  propose(currentLink)
+  scheduleLookup(currentLink)
+}
 $('filter').oninput = renderList
 $('image').oninput = updateMedia
 $('pixel').oninput = updateMedia
@@ -350,6 +507,10 @@ for (const kind of types) $(kind).onclick = () => {
   }
   // A pasted link can be switched between product and banner without entering it again.
   chooseType(kind)
+  if ($('paste').value.trim()) {
+    currentLink = null
+    extract()
+  }
 }
 $('reset').onclick = () => { if (canLeave()) setForm(type) }
 $('restore').onclick = () => {
@@ -390,6 +551,7 @@ function searchCategories() {
     const match = value => terms.every(word => normalize(value).includes(word))
     const add = sub => {
       list.append(action(category.name + (sub ? ' / ' + sub : ''), () => {
+        protect('category')
         $('category').value = category.name
         fillSubs()
         $('sub').value = sub

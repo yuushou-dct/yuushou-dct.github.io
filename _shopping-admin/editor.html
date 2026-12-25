@@ -10,6 +10,7 @@
   <script defer src="../shopping/categories.js"></script>
   <script defer src="../shopping/links.js"></script>
   <script defer src="../shopping/data.js"></script>
+  <script defer src="suggestions.js"></script>
   <script defer src="editor.js"></script>
 </head>
 <body>
@@ -47,25 +48,37 @@
         <div class="tabs"><button id="products" aria-pressed="true">商品リンク</button><button id="banners" aria-pressed="false">広告バナー</button></div>
         <form id="entry" autocomplete="off">
           <label for="paste">リンク・広告タグの貼り付け</label>
-          <textarea id="paste" rows="3" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="A8.net、トラフィックゲートなどの HTTPS リンク、または広告 HTML を1件貼り付けてください"></textarea>
-          <div class="row"><small>通常のテキスト・画像リンクに対応</small><button type="button" id="extract">自動入力</button></div>
-          <div role="alert" id="parse-result"></div>
-          <p class="hint">素材の加工が許可された広告のみご利用ください。スクリプトや iframe は使えません。</p>
+          <p class="hint" id="auto-hint">貼り付けた商品ページにアクセスして、商品名・価格・紹介文を読み取ります。公開されたURLだけをお使いください。</p>
+          <textarea id="paste" rows="2" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="商品URL、A8.net・トラフィックゲートなどの広告タグを1件貼り付け"></textarea>
+          <div class="row"><small>加工が許可された素材をご利用ください。</small><button type="button" id="extract">再読み取り</button></div>
+          <div role="status" id="parse-result"></div>
+          <details id="alternate">
+            <summary>広告リンクから読み取れないとき</summary>
+            <label for="lookup-url">情報取得用の商品ページURL</label>
+            <input id="lookup-url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://...">
+            <p class="hint">こちらは情報の読み取りだけに使います。掲載する広告リンクは変わりません。</p>
+          </details>
+          <div id="alternatives" hidden>
+            <strong>編集済みの項目はそのままです</strong>
+            <p class="hint">使いたい候補をタップして置き換えられます。</p>
+            <div id="proposals"></div>
+          </div>
           <label for="title" id="title-label">商品名</label>
           <input id="title" required placeholder="表示する名前">
           <div id="product-fields">
+            <label for="price">商品価格（円） <em>任意</em></label>
+            <input id="price" type="text" inputmode="numeric" placeholder="例：1,280" aria-describedby="price-hint price-error">
+            <div id="price-error" role="alert"></div>
+            <p id="price-hint" class="hint">掲載先で最新の価格を確認してください。自動更新はありません。不明なら空欄にできます。</p>
+            <label for="description">紹介文 <em>任意</em></label>
+            <textarea id="description" rows="3" placeholder="商品の特徴をひとこと"></textarea>
             <div class="pair">
               <div><div class="category-label"><label for="category">カテゴリー</label><button type="button" id="find-category">検索</button></div><select id="category" required><option value="">選択してください</option></select></div>
               <div><label for="sub">小分類 <em>任意</em></label><select id="sub"></select></div>
             </div>
-            <label for="price">商品価格（円） <em>任意</em></label>
-            <input id="price" type="text" inputmode="numeric" placeholder="例：1,280" aria-describedby="price-hint price-error">
-            <div id="price-error" role="alert"></div>
-            <p id="price-hint" class="hint">登録した金額で価格順に並べます。価格は自動取得しません。不明な場合は空欄にしてください。0 は 0 円として表示します。</p>
             <details id="extra">
-              <summary>ブランド・紹介文・検索キーワード</summary>
+              <summary>ブランド・検索キーワード</summary>
               <label for="brand">ブランド</label><input id="brand">
-              <label for="description">紹介文</label><textarea id="description" rows="3"></textarea>
               <label for="keywords">検索キーワード</label><input id="keywords" placeholder="例：イヤホン ワイヤレス Bluetooth">
             </details>
           </div>

@@ -48,6 +48,7 @@ main.wrap{padding:22px 0 72px}
 .art,#guide:after{position:absolute;inset:0;z-index:-2}
 .art{background:center / cover no-repeat;opacity:0;transition:opacity .55s ease}
 .art.active{opacity:1}
+.fashion{background-image:url(images/feature/fashion.webp)}
 .sky{background-image:url(images/feature/sky.webp)}
 .audio{background-image:url(images/feature/audio.webp)}
 .room{background-image:url(images/feature/room.webp)}
@@ -66,11 +67,17 @@ h1{font-size:clamp(37px,4.2vw,62px);line-height:1.23;letter-spacing:.015em;-webk
 .position{margin-right:10px;letter-spacing:.07em;font:600 13px Arial;font-variant-numeric:tabular-nums;text-shadow:0 1px 4px #0a284697}
 .position b{font-weight:800}
 .meter{height:2px;width:66px;background:#ffffff66;position:relative}
-.meter:after{content:'';position:absolute;inset:0 auto 0 0;width:33.333%;background:white;transform:translateX(calc(100% * var(--position)));transition:transform .3s}
+.meter:after{content:'';position:absolute;inset:0 auto 0 0;width:calc(100% / var(--total));background:white;transform:translateX(calc(100% * var(--position)));transition:transform .3s}
 .guide-controls button{background:#0c244529;backdrop-filter:blur(10px);border:1px solid #fffc;width:44px;height:44px;border-radius:50%;transition:background .2s}
 .guide-controls button:hover{color:var(--ink);background:white}
 .guide-controls button svg{width:23px;height:23px}
 #guide :focus-visible{outline-color:white}
+#features{display:flex;gap:4px;margin:4px auto 0;width:min(100%,900px)}
+#guide[hidden]+#features{display:none}
+#features button{flex:1;font-size:14px;min-height:52px;color:var(--muted);border-bottom:2px solid var(--line);transition:color .2s,border-color .2s}
+#features span{font:700 12px Arial;letter-spacing:.05em;color:#80858e}
+#features button:is(:hover,[aria-pressed=true]){border-color:var(--accent);color:var(--ink)}
+#features button:is(:hover,[aria-pressed=true]) span{color:var(--link)}
 
 #departments,#list,#stories{padding-top:clamp(34px,3.2vw,52px)}
 h2{font-size:24px;line-height:1.45;margin:0;overflow-wrap:anywhere;letter-spacing:.008em}
@@ -270,6 +277,9 @@ footer button{font-size:13px}
 }
 @media(max-width:680px){
   #guide{aspect-ratio:1;border-radius:15px;align-items:stretch}
+  .fashion{background-image:url(images/feature/fashionphone.webp)}
+  #features button{font-size:clamp(10px,3.15vw,14px);min-height:44px;letter-spacing:-.04em}
+  #features span{display:none}
   .sky{background-image:url(images/feature/skyphone.webp)}
   .room{background-image:url(images/feature/roomphone.webp)}
   .audio{background-image:url(images/feature/audiophone.webp)}

@@ -126,9 +126,10 @@ const stories = {
   }
 }
 const spotlight = [
-  ['SNEAKER COLLECTION','もっと軽く、','もっと自由に。','シューズを見る', shoes],
-  ['SOUND SELECTION','好きな音と、','暮らす。','オーディオを見る', av],
-  ['INTERIOR PICKS','わが家の、','特等席を。','インテリアを見る', furniture]
+  ['CITY STYLE','好きな色で、','街へ出よう。','ファッション','ファッション'],
+  ['SNEAKER COLLECTION','もっと軽く、','もっと自由に。','シューズ', shoes],
+  ['SOUND SELECTION','好きな音と、','暮らす。','オーディオ', av],
+  ['INTERIOR PICKS','わが家の、','特等席を。','インテリア', furniture]
 ]
 // Labels follow the order of the photo tiles in images/feature/cats.webp.
 const tiles = [
@@ -140,15 +141,28 @@ function setupSpotlight() {
   const guide = $('#guide')
   const pictures = guide.querySelectorAll('.art')
   let current = 0
+  const number = i => String(i).padStart(2,'0')
+  const selectors = spotlight.map((slide,i) => {
+    const button = btn(slide[3], () => show(i))
+    button.setAttribute('aria-controls','guide')
+    const index = node('span','',number(i + 1))
+    index.setAttribute('aria-hidden','true')
+    button.prepend(index)
+    return button
+  })
+  $('#features').append(...selectors)
+  $('#slide-count').textContent = number(spotlight.length)
+  guide.style.setProperty('--total',spotlight.length)
   function show(index) {
     current = (index + spotlight.length) % spotlight.length
     const [topic,line1,line2,label,category] = spotlight[current]
     pictures.forEach((art,i) => art.classList.toggle('active',i === current))
+    selectors.forEach((button,i) => button.setAttribute('aria-pressed',String(i === current)))
     $('#guide-topic').textContent = topic
     $('#guide h1').replaceChildren(line1, node('br'), line2)
-    $('#guide-link span').textContent = label
+    $('#guide-link span').textContent = label + 'を見る'
     $('#guide-link').onclick = () => pickCategory(departments.get(category))
-    $('#slide-number').textContent = String(current + 1).padStart(2,'0')
+    $('#slide-number').textContent = number(current + 1)
     guide.style.setProperty('--position', current)
   }
   $('#guide-prev').onclick = () => show(current - 1)

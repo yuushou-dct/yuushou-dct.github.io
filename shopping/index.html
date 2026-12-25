@@ -36,7 +36,8 @@
     <p id="disclosure" hidden>当サイトはアフィリエイト広告を利用しています。商品情報や取引条件はリンク先でご確認ください。</p>
     <section id="top-ads" class="ads" aria-label="トップ広告" hidden></section>
     <section id="guide" aria-label="ピックアップ" aria-roledescription="カルーセル">
-      <div class="art sky active"></div>
+      <div class="art fashion active"></div>
+      <div class="art sky"></div>
       <div class="art audio"></div>
       <div class="art room"></div>
       <div class="guide-content" aria-live="polite" aria-atomic="true">
@@ -45,11 +46,12 @@
         <button id="guide-link"><span></span><i data-lucide="arrow-right"></i></button>
       </div>
       <div class="guide-controls">
-        <div class="position" aria-hidden="true"><b id="slide-number">01</b><span class="meter"></span>03</div>
+        <div class="position" aria-hidden="true"><b id="slide-number">01</b><span class="meter"></span><span id="slide-count"></span></div>
         <button id="guide-prev" aria-label="前の特集"><i data-lucide="chevron-left"></i></button>
         <button id="guide-next" aria-label="次の特集"><i data-lucide="chevron-right"></i></button>
       </div>
     </section>
+    <div id="features" role="group" aria-label="特集を切り替える"></div>
     <section id="departments">
       <div class="bar">
         <h2>カテゴリーから探す</h2>

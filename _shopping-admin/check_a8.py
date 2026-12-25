@@ -14,6 +14,8 @@ AD = ('<a href="https://px.a8.net/svt/ejp?a8mat=TEST&amp;a8ejpredirect='
       'src="https://shop.invalid/p.jpg"></a>\n'
       '<img width="1" height="1" src="https://www1.a8.net/0.gif?a8mat=TEST" alt="">')
 ROW = dict(approved=True, company="テスト会社", site=SITE, html=AD)
+TEXT = (AD.split('><img')[0].replace('%2F1"', '%2F6"') +
+        '>ワイヤレスイヤホン</a>\n' + AD.split('\n')[1])
 
 
 def check(browser, width):
@@ -104,7 +106,33 @@ def check(browser, width):
     assert not external and not errors, (external, errors)
     page.fill("#batch-tags", fourth)
     assert page.is_hidden("#batch-review")
+    # A product text link is allowed. A home page or an unresolvable generic
+    # creative isn't a product. Neither previews nor drafts may load a pixel.
+    page.fill("#batch-tags", "\n".join([TEXT, TEXT.replace('%2Fitem%2F6', '%2F')]))
+    page.click("#batch-read")
+    assert lines.nth(0).locator("[name=title]").input_value() == "ワイヤレスイヤホン"
+    assert lines.nth(1).locator("[name=include]").is_disabled()
     page.click("#a8-bulk > summary")
+    if width <= 850:
+        page.click("#to-form")
+    page.fill("#paste", TEXT)
+    page.uncheck("#enabled")
+    page.click("#save")
+    assert page.evaluate("data.products[0].a8Pending && !data.products[0].enabled")
+    assert page.evaluate("parseData(exportData()).products[0].a8Html") == TEXT
+    assert page.evaluate("visibleItems(data).products.length") == 4
+    pending = page.locator("#entries article").first
+    assert pending.get_by_role("button", name="確認待ち").is_disabled()
+    pending.get_by_role("button", name="編集").click()
+    page.check("#enabled")
+    page.click("#save")
+    assert page.evaluate("visibleItems(data).products.length") == 4
+    page.fill("#a8-site", SITE)
+    page.check("#a8-approved")
+    page.click("#save")
+    assert page.evaluate("visibleItems(data).products[0].a8Html") == TEXT
+    pending.get_by_role("button", name="非表示").click()
+    assert page.evaluate("visibleItems(data).products.length") == 4
     page.click("#update-products")
     page.wait_for_selector("#update-actions")
     assert "自動取得対象外" in page.text_content("#update-list")

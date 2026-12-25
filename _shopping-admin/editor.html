@@ -53,13 +53,13 @@
       </details>
       <details id="a8-bulk">
         <summary>A8.netの商品をまとめて追加</summary>
-        <p>同じ広告主の画像付き商品リンクをまとめて読み取ります。外部への送信はありません。</p>
+        <p>同じ会社の「商品リンク作成」で発行したテキスト・画像付きのコードをまとめて読み取ります。外部への送信はありません。</p>
         <form id="a8-batch" autocomplete="off">
           <div class="pair">
             <label>広告主名<input id="batch-company" required placeholder="会社名"></label>
             <label>掲載を許可されたカタログURL<input id="batch-site" type="url" required placeholder="https://example.jp/shopping/" autocapitalize="off"></label>
           </div>
-          <label for="batch-tags">A8.netの公式広告コード</label>
+          <label for="batch-tags">A8.netの商品リンクのコード</label>
           <textarea id="batch-tags" rows="4" required spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="1件分のコード全体を貼り付け、改行して次のコードを貼り付けます"></textarea>
           <div class="row">
             <small>ログイン情報や管理画面の内容は入力しないでください。</small>
@@ -79,7 +79,7 @@
                 </div>
               </fieldset>
             </template>
-            <label class="check"><input type="checkbox" id="batch-approved" required disabled>選択した商品の提携・掲載先・リンク・画像・表示条件を確認済み</label>
+            <label class="check"><input type="checkbox" id="batch-approved" required disabled>各リンクが個別商品に移動し、提携・掲載先・画像・表示条件を確認済み</label>
             <button class="primary" id="batch-save" type="submit" disabled>選択した商品を下書きに追加</button>
           </div>
         </form>
@@ -107,7 +107,7 @@
             <label for="a8-site">A8.netで掲載を許可されたカタログURL</label>
             <input type="url" id="a8-site" placeholder="https://example.jp/shopping/" autocapitalize="off">
             <label class="check"><input type="checkbox" id="a8-approved">提携中で、掲載先・素材・商品情報の掲載条件を確認済み</label>
-            <small>公式コードを保持します。変更する場合はタグ全体を貼り直してください。プレビューと一括更新では外部通信しません。</small>
+            <small>商品は「カタログに表示する」をオフにすると、掲載先の確認前でも非公開で保存できます。掲載先を変える場合はそのサイト用に発行したコード全体を貼り直してください。プレビューと一括更新では外部通信しません。</small>
           </div>
           <details id="alternate">
             <summary>広告リンクから読み取れないとき</summary>

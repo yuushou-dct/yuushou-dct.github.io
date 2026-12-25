@@ -17,7 +17,7 @@ let base = JSON.stringify(data)
 let targetBranch = 'shopping-catalog'
 function visibleItems(list) {
   return Object.fromEntries(types.map(kind => [kind,list[kind]
-    .filter(item => item.enabled !== false)
+    .filter(item => item.enabled !== false && !item.a8Pending)
     .map(({refresh,...publicItem}) => publicItem)]))
 }
 function setTarget(branch) {
@@ -181,10 +181,16 @@ async function readProduct(url,link) {
     }
   }
 }
+function requirePlacement() {
+  const publishing = !$('a8-check').hidden && (type !== 'products' || $('enabled').checked)
+  $('a8-approved').required = publishing
+  $('a8-site').required = publishing || $('a8-approved').checked
+}
+$('enabled').onchange = $('a8-approved').onchange = requirePlacement
 function a8Mode(active) {
   $('a8-check').hidden = !active
   $('a8-approved').checked = false
-  $('a8-site').required = $('a8-approved').required = active
+  requirePlacement()
   $('a8-site').disabled = !active
   $('alternate').hidden = active || type !== 'products'
   for (const key of ['url','image','pixel']) $(key).readOnly = active
@@ -211,7 +217,7 @@ function checkDuplicate(item, entries, exclude) {
 
 function scheduleLookup(link,retry = false) {
   if (Links.isA8(link.url)) {
-    message('parse-result','A8.netの広告コードから読み取りました。商品名・価格・分類を確認してください。')
+    message('parse-result','A8.netのコードを読み取りました。商品名・価格・分類と個別商品のリンク先を確認してください。')
     return
   }
   const override = $('lookup-url').value.trim()
@@ -325,13 +331,14 @@ function setForm(nextType, item = null) {
   a8Mode(!!item?.a8Html)
   if (item?.a8Html) {
     $('paste').value = item.a8Html
-    $('a8-site').value = item.a8Site
+    $('a8-site').value = item.a8Site || ''
     currentLink = Links.parse(item.a8Html)
   }
   lastPaste = $('paste').value
   dirty = false
   message('error','')
   message('parse-result','')
+  if (item?.a8Pending) message('parse-result','掲載先の確認待ちです。非公開のまま商品情報を編集できます。')
   renderList()
 }
 function canLeave() {
@@ -348,7 +355,13 @@ function setPrice(item, value) {
   item.price = amount
 }
 function validate(item, kind) {
-  if (item.a8Html || Links.isA8(item.url)) Links.verifiedCreative(item)
+  if (item.a8Pending) {
+    if (kind !== 'products' || item.enabled !== false || item.a8Site) throw new Error('確認待ちの商品は非公開で保存してください。')
+    const ad = productLink(item.a8Html)
+    if (ad.url !== item.url || ad.pixel !== item.pixel || ad.image !== item.image) {
+      throw new Error('商品リンクと元のコードが一致しません。')
+    }
+  } else if (item.a8Html || Links.isA8(item.url)) Links.verifiedCreative(item)
   if (!item.title?.trim()) throw new Error('名前を入力してください。')
   if (!Links.url(item.url)) throw new Error('リンク先は https:// から始まる URL にしてください。')
   if (item.image && !Links.image(item.image)) throw new Error('画像には HTTPS の URL または images/ファイル名.jpg などを指定してください。')
@@ -441,9 +454,13 @@ $('entry').onsubmit = event => {
   }
   try {
     if (Links.isA8(item.url)) {
-      if (!$('a8-approved').checked) throw new Error('A8.netの提携と掲載条件を確認してください。')
+      if (type === 'products' && (!editing || editing.a8Html !== $('paste').value)) productLink($('paste').value)
+      if (!$('a8-approved').checked) {
+        if (type !== 'products' || item.enabled) throw new Error('A8.netの提携と掲載条件を確認してください。')
+        item.a8Pending = true
+      }
       item.a8Html = $('paste').value
-      item.a8Site = $('a8-site').value.trim()
+      item.a8Site = item.a8Pending ? '' : $('a8-site').value.trim()
     }
     validate(item,type)
     if (type === 'products') checkDuplicate(item,data.products,editing)
@@ -480,11 +497,13 @@ function renderList() {
       if (editing === item) row.className = 'editing'
       const tag = document.createElement('span')
       const reason = Updates.reasons[item.refresh?.hidden]
-      tag.textContent = label + (item.enabled === false ? reason ? '・' + reason + 'で非表示' : '・非表示' : '')
+      tag.textContent = item.a8Pending ? '商品リンク・掲載確認待ち（非公開）' :
+        label + (item.enabled === false ? reason ? '・' + reason + 'で非表示' : '・非表示' : '')
       const title = document.createElement('strong')
       title.textContent = item.title
       const info = document.createElement('small')
-      info.textContent = detail + '　' + new URL(item.url).hostname
+      const dest = item.a8Html && Suggestions.destination(item.url)
+      info.textContent = detail + '　' + (dest || new URL(item.url).hostname)
       const buttons = document.createElement('div')
       buttons.className = 'actions'
       const move = delta => {
@@ -500,13 +519,16 @@ function renderList() {
           setForm(kind,item)
           $('form-title').scrollIntoView({block:'start'})
         }),
-        action(item.enabled === false ? '表示する' : '非表示', () => {
+        action(item.a8Pending ? '確認待ち' : item.enabled === false ? '表示する' : '非表示', () => {
           if (!checkDraft()) return
           item.enabled = item.enabled === false
           if (item.refresh) delete item.refresh.hidden
-          if (editing === item) $('enabled').checked = item.enabled
+          if (editing === item) {
+            $('enabled').checked = item.enabled
+            requirePlacement()
+          }
           changed('表示設定を変更しました。')
-        }),
+        }, !!item.a8Pending),
         action('↑', () => move(-1), index === 0 || !!q, '上へ移動'),
         action('↓', () => move(1), index === entries.length - 1 || !!q, '下へ移動'),
         action('削除', () => {
@@ -546,6 +568,7 @@ function parseData(source) {
       if (typeof raw.id !== 'string' || !raw.id || ids.has(raw.id)) throw new Error('ID が未指定または重複しています。')
       ids.add(raw.id)
       const item = {id:raw.id, created:Number(raw.created) || 0, enabled:raw.enabled !== false}
+      if (raw.a8Pending) item.a8Pending = true
       for (const field of fields[kind]) item[field] = String(raw[field] ?? '').trim()
       if (raw.a8Html) {
         item.a8Html = raw.a8Html
@@ -634,7 +657,7 @@ $('paste').oninput = () => {
     }
   }
 }
-$('a8-site').oninput = () => { $('a8-approved').checked = false }
+$('a8-site').oninput = () => { $('a8-approved').checked = false; requirePlacement() }
 $('extract').onclick = () => extract(true)
 $('url').oninput = () => {
   $('paste').value = lastPaste = ''
@@ -681,10 +704,14 @@ for (const kind of types) $(kind).onclick = () => {
     extract()
   }
 }
-// A8の公式コードと掲載可否を確認済みの行だけを端末内の下書きに追加。
-function imageAd(html) {
+// Read only the redirect embedded in the original code. Never fetch the link.
+function productLink(html) {
   const ad = Links.parse(html)
-  if (!ad.a8Html || !ad.image) throw new Error('A8.netの商品画像付き公式コードが必要です')
+  const dest = ad.a8Html && Suggestions.destination(ad.url)
+  if (!dest || !new URL(ad.url).searchParams.has('a8ejpredirect') ||
+      (new URL(dest).pathname === '/' && !new URL(dest).search)) {
+    throw new Error('個別ページを指定したA8.net「商品リンク作成」のコード全体が必要です')
+  }
   return ad
 }
 
@@ -722,7 +749,7 @@ $('batch-read').onclick = () => {
     const label = line.querySelector('legend span')
     label.textContent = (index + 1) + '件目'
     try {
-      const ad = imageAd(html)
+      const ad = productLink(html)
       const info = Suggestions.from(ad)
       const key = productKey(ad)
       label.textContent += '　' + new URL(Suggestions.destination(ad.url) || ad.url).hostname
@@ -735,7 +762,7 @@ $('batch-read').onclick = () => {
       for (const name of departments.keys()) category.add(new Option(name,name))
       category.value = info.category
       line.querySelector('[name=price]').value = info.price ?? ''
-      note.textContent = ad.title || 'コードに商品名がありません。商品名と分類を補ってください。'
+      note.textContent = (ad.title || 'コードに商品名がありません。商品名と分類を補ってください。') + '　' + Suggestions.destination(ad.url)
       line.read = () => ({
         html, title:title.value.trim(), category:category.value,
         price:line.querySelector('[name=price]').value, approved:check.checked,
@@ -795,7 +822,7 @@ function importA8(rows, fromPaste = false) {
       if (typeof row?.excluded === 'string' && row.excluded) throw new Error(row.excluded)
       if (!row || row.approved !== true) throw new Error('提携・掲載条件の確認待ち')
       if (typeof row.company !== 'string' || !row.company.trim()) throw new Error('会社名なし')
-      const ad = imageAd(row.html)
+      const ad = productLink(row.html)
       if (['title','brand','category','sub','description'].some(field => row[field] != null && typeof row[field] !== 'string')) {
         throw new Error('商品名・ブランド・分類・説明は文字列を指定してください')
       }

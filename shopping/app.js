@@ -200,11 +200,12 @@ function listCategories(group = '') {
 
 function affiliateLink(item) {
   const a = node('a')
-  a.href = Links.url(item.url)
-  if (draftPreview) a.onclick = event => {
-    event.preventDefault()
-    alert('下書きプレビューでは広告先に移動しません。')
+  if (draftPreview) {
+    a.setAttribute('aria-disabled', 'true')
+    a.title = 'プレビューでは広告先に移動しません'
+    return a
   }
+  a.href = Links.url(item.url)
   a.target = '_blank'
   a.rel = 'sponsored nofollow noopener'
   return a

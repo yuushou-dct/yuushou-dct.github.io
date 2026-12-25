@@ -123,3 +123,6 @@ dialog p{overflow-wrap:anywhere;margin:10px 0}
   #picker[open]{height:94dvh;max-height:94dvh}
   #picker .row{margin-bottom:6px}
 }
+
+.identity span{display:inline-block;vertical-align:middle;background:#fff0e5;color:#a4390b;font:600 12px Arial;border-radius:16px;padding:5px 10px}
+#destination,#branch{color:#a4390b}

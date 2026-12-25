@@ -7,15 +7,15 @@
   <meta name="referrer" content="no-referrer">
   <title>掲載データの編集 | Yuushou-dct-corporation Shopping</title>
   <link rel="stylesheet" href="editor.css">
-  <script defer src="../categories.js"></script>
-  <script defer src="../links.js"></script>
-  <script defer src="../data.js"></script>
+  <script defer src="../shopping/categories.js"></script>
+  <script defer src="../shopping/links.js"></script>
+  <script defer src="../shopping/data.js"></script>
   <script defer src="editor.js"></script>
 </head>
 <body>
   <header>
     <div class="wrap row">
-      <div class="identity"><small>Yuushou-dct-corporation</small>Shopping <span>掲載データの編集</span></div>
+      <div class="identity"><small>Yuushou-dct-corporation</small>Shopping <span>管理者用</span></div>
       <div class="actions">
         <button id="sync">GitHubから読込</button>
         <button id="view">プレビュー</button>
@@ -25,17 +25,18 @@
   </header>
   <main class="wrap">
     <div class="intro">
-      <strong>リンクを貼って、商品やバナーを登録</strong>
-      <p>前回の続きは「GitHubから読込」で最新データを確認してください。編集内容はこの端末に下書き保存されます。</p>
+      <strong id="mode">商品・広告の登録</strong>
+      <p class="hint" id="audience">下書きはこの端末だけに保存されます。一般の閲覧画面には反映されません。</p>
+      <p>「GitHubから読込」で最新の掲載内容を確認してから編集してください。</p>
       <details>
         <summary>ファイルから読み込む・保存する</summary>
         <div class="actions">
           <button id="load">読み込む</button>
           <input id="file" type="file" accept=".js,.json,text/javascript,application/javascript" hidden>
-          <button id="copy">データをコピー</button>
-          <button id="download" class="primary">data.js を保存</button>
+          <button id="copy">表示分をコピー</button>
+          <button id="download" class="primary">全件を保存</button>
         </div>
-        <p>保存したファイルで手元の shopping/data.js を置き換え、shopping/index.html を開き直します。GitHubへの自動送信やサイトの公開は行いません。</p>
+        <p>全件保存には非表示の項目を含みます。手元のバックアップ専用です。GitHubには「GitHubへ」で表示分だけをコピーしてください。</p>
       </details>
     </div>
     <div id="draft" hidden>この端末に前回の編集内容があります。 <button id="restore">復元する</button> <button id="dismiss">破棄する</button></div>
@@ -113,21 +114,21 @@
   <dialog id="handoff" aria-labelledby="handoff-title">
     <div class="row"><h2 id="handoff-title">GitHubに反映</h2><button class="close">閉じる</button></div>
     <p id="summary"></p>
-    <p class="hint">サイトは公開されません。保存したデータは公開リポジトリで誰でも閲覧できます。個人情報や秘密鍵は入れないでください。</p>
+    <p class="hint"><b id="destination"></b> 公開リポジトリなので保存したデータは誰でも読めます。個人情報や秘密鍵は入れないでください。</p>
     <p id="check" role="status"></p>
     <div id="steps">
-      <button id="copy-to-github" class="primary">1　一覧のデータをコピー</button>
+      <button id="copy-to-github" class="primary">1　一覧の表示分をコピー</button>
       <div hidden id="manual">
         <label for="output">下の欄を長押しし、すべて選択してコピー</label>
         <textarea id="output" rows="4" readonly spellcheck="false"></textarea>
       </div>
       <p id="copied" role="status"></p>
-      <a id="edit-link" href="https://github.com/yuushou-dct/yuushou-dct.github.io/edit/shopping-catalog/shopping/data.js" rel="noopener noreferrer" target="_blank">2　GitHubの編集画面を開く ↗</a>
-      <p>GitHubにログインし、編集欄の全文を選択して貼り替えます。</p>
+      <a id="edit-link" rel="noopener noreferrer" target="_blank">2　GitHubの編集画面を開く ↗</a>
+      <p>GitHubで yuushou-dct としてログインし、編集欄の全文を選択して貼り替えます。</p>
       <p><strong>3　保存先を確認してコミット</strong></p>
-      <p><b>shopping-catalog</b> の <b>shopping/data.js</b> を確認し、「Commit changes…」で保存してください。main は変更しません。</p>
+      <p><b id="branch"></b> の <b>shopping/data.js</b> を確認し、「Commit changes…」で保存してください。</p>
     </div>
-    <p class="hint">この画面からの自動送信はありません。読み込みや保存で困ったときは <a href="https://github.com/yuushou-dct/yuushou-dct.github.io/blob/shopping-catalog/shopping/data.js" target="_blank" rel="noopener noreferrer">現在のデータ ↗</a> を確認してください。</p>
+    <p class="hint">この画面からの自動送信はありません。読み込みや保存で困ったときは <a id="current" href="https://github.com/yuushou-dct/yuushou-dct.github.io/tree/shopping-catalog/shopping" target="_blank" rel="noopener noreferrer">現在のデータ ↗</a> を確認してください。</p>
   </dialog>
   <dialog id="viewer" aria-labelledby="view-title">
     <div class="row"><h2 id="view-title">下書きプレビュー</h2><button class="close">閉じる</button></div>

@@ -14,6 +14,18 @@ let lastExport = JSON.stringify(data)
 let draft = ''
 let lastPaste = ''
 let base = JSON.stringify(data)
+let targetBranch = 'shopping-catalog'
+function visibleItems(list) {
+  return Object.fromEntries(types.map(kind => [kind,list[kind].filter(item => item.enabled !== false)]))
+}
+function setTarget(branch) {
+  targetBranch = branch
+  const live = branch === 'main'
+  $('mode').textContent = live ? '公開中のカタログを編集' : '商品・広告の登録（公開前）'
+  $('audience').textContent = live
+    ? '一覧への追加は端末内の下書きです。GitHubで main に保存すると一般向けの表示が更新されます。'
+    : '下書きは端末内に保存されます。作業用ブランチに保存しても一般向けサイトには反映されません。'
+}
 const mobile = matchMedia('(max-width:850px)')
 function switchPanel(name) {
   $('panels').dataset.view = name
@@ -117,9 +129,10 @@ function changed(text) {
   try {
     localStorage.setItem(key, json)
     localStorage.setItem(key + '-base',base)
+    localStorage.setItem(key + '-branch',targetBranch)
     status(text + '　この端末に下書きを保存しました。')
   } catch {
-    status(text + '　下書きを自動保存できません。data.js を保存してください。',true)
+    status(text + '　下書きを自動保存できません。「全件を保存」でバックアップしてください。',true)
   }
   renderList()
 }
@@ -233,46 +246,47 @@ function parseData(source) {
   }
   return result
 }
-function loadData(source, previousBase = null) {
+function loadData(source, previousBase = null, branch = targetBranch) {
   try {
     const incoming = parseData(source)
     if (!canLeave() || !confirm('この端末の一覧と下書きを商品 ' + incoming.products.length + '件、バナー ' + incoming.banners.length + '件に置き換えますか？')) return
     data = incoming
-    base = previousBase || JSON.stringify(data)
+    base = previousBase || base
+    setTarget(branch)
     switchPanel('list')
     $('filter').value = ''
     $('draft').hidden = true
     setForm('products')
     changed('読み込みました。')
+    return true
   } catch (e) { status('読み込めませんでした。' + e.message,true) }
 }
-function exportData() {
+function exportData(items = data) {
   if (!checkDraft()) return ''
   if (dirty) {
     switchPanel('form')
     status('入力中の内容があります。「一覧に追加」「変更を反映」または「入力クリア」を押してください。',true)
     return ''
   }
-  return 'const catalog = ' + JSON.stringify(data,null,2).replaceAll('<','\\u003c') + ';\n'
+  return 'const catalog = ' + JSON.stringify(items,null,2).replaceAll('<','\\u003c') + ';\n'
 }
 $('download').onclick = () => {
-  const content = exportData()
-  if (!content) return
+  if (!exportData()) return
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([content],{type:'text/javascript;charset=utf-8'}))
-  a.download = 'data.js'
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json;charset=utf-8'}))
+  a.download = 'shopping-backup.json'
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href),5000)
   lastExport = JSON.stringify(data)
-  status('data.js のダウンロードを開始しました。手元の shopping/data.js と差し替えてください。')
+  status('非表示分を含むバックアップを保存しました。手元で保管してください。')
 }
 $('copy').onclick = async () => {
-  const content = exportData()
+  const content = exportData(visibleItems(data))
   if (!content) return
   try {
     await navigator.clipboard.writeText(content)
-    status('一覧のデータをコピーしました。shopping/data.js の全文と置き換えてください。')
-  } catch { status('コピーできません。代わりに「data.js を保存」をご利用ください。',true) }
+    status('表示する項目をコピーしました。')
+  } catch { status('コピーできません。「GitHubへ」で手動コピーできます。',true) }
 }
 $('load').onclick = () => $('file').click()
 $('file').onchange = async () => {
@@ -297,7 +311,7 @@ $('preview').onclick = () => {
   const photo = $('photo')
   photo.onload = () => { photo.hidden = false; message('error','') }
   photo.onerror = () => message('error','画像を読み込めません。画像の場所や外部サイトの制限をご確認ください。',true)
-  photo.src = src.startsWith('images/') ? '../' + src : src
+  photo.src = src.startsWith('images/') ? '../shopping/' + src : src
 }
 for (const kind of types) $(kind).onclick = () => {
   if (kind === type) return
@@ -311,12 +325,16 @@ for (const kind of types) $(kind).onclick = () => {
 $('reset').onclick = () => { if (canLeave()) setForm(type) }
 $('restore').onclick = () => {
   let previousBase
-  try { previousBase = localStorage.getItem(key + '-base') } catch {}
-  loadData(draft, previousBase || base)
+  let branch
+  try {
+    previousBase = localStorage.getItem(key + '-base')
+    branch = localStorage.getItem(key + '-branch')
+  } catch {}
+  loadData(draft, previousBase || base, branch === 'main' ? 'main' : 'shopping-catalog')
 }
 $('dismiss').onclick = () => {
   if (!confirm('前回の下書きを破棄しますか？')) return
-  try { localStorage.removeItem(key); localStorage.removeItem(key + '-base') } catch {}
+  try { for (const suffix of ['', '-base', '-branch']) localStorage.removeItem(key + suffix) } catch {}
   $('draft').hidden = true
 }
 window.onbeforeunload = e => {
@@ -368,72 +386,106 @@ $('find-category').onclick = () => {
 }
 $('needle').oninput = searchCategories
 
-// Read only the public development branch. Never submit edits or request tokens.
+// GitHub authenticates writers on its own domain. This tool only reads public data.
+const repo = 'yuushou-dct/yuushou-dct.github.io'
+const filePath = 'shopping/data.js'
 async function readBranch() {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(),10000)
   try {
-    const path = 'https://api.github.com/repos/yuushou-dct/yuushou-dct.github.io/contents/shopping/data.js?ref=shopping-catalog'
-    const response = await fetch(path,{
-      headers: {Accept:'application/vnd.github.raw+json'},
-      signal:controller.signal, credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer'
-    })
-    if (!response.ok) throw new Error('GitHub ' + response.status)
-    return JSON.stringify(parseData(await response.text()))
+    // Only an existing catalog on main can be updated. Never create a public site here.
+    for (const branch of ['main','shopping-catalog']) {
+      const path = 'https://api.github.com/repos/' + repo + '/contents/' + filePath + '?ref=' + branch
+      const response = await fetch(path,{
+        headers: {Accept:'application/vnd.github.raw+json'},
+        signal:controller.signal, credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer'
+      })
+      if (response.status === 404 && branch === 'main') continue
+      if (!response.ok) throw new Error('GitHub ' + response.status)
+      const items = parseData(await response.text())
+      return {branch,items,json:JSON.stringify(items)}
+    }
   } finally {
     clearTimeout(timer)
   }
 }
+function rememberBase(remote) {
+  base = remote.json
+  setTarget(remote.branch)
+  lastExport = JSON.stringify(data)
+  try {
+    localStorage.setItem(key + '-base',base)
+    localStorage.setItem(key + '-branch',targetBranch)
+  } catch {}
+}
 $('sync').onclick = async () => {
   $('sync').disabled = true
-  status('GitHubの作業用ブランチを確認しています。')
+  status('GitHubの掲載データを確認しています。')
   try {
     const remote = await readBranch()
-    if (remote === JSON.stringify(data) && $('draft').hidden) {
-      base = remote
-      lastExport = remote
-      status('最新データと一致しています。')
-    } else {
-      status('GitHubから取得しました。')
-      loadData(remote)
+    if (remote.json === JSON.stringify(visibleItems(data)) && $('draft').hidden) {
+      rememberBase(remote)
+      status('表示分は最新データと一致しています。')
+      return
     }
+    // Keep entries hidden locally across refreshes unless the ID exists on GitHub.
+    const incoming = structuredClone(remote.items)
+    const local = $('draft').hidden ? data : parseData(draft)
+    const ids = new Set(types.flatMap(kind => incoming[kind].map(item => item.id)))
+    for (const kind of types) {
+      incoming[kind].push(...local[kind].filter(item => item.enabled === false && !ids.has(item.id)))
+    }
+    status('GitHubから取得しました。')
+    if (loadData(JSON.stringify(incoming),remote.json,remote.branch)) rememberBase(remote)
   } catch {
-    status('GitHubを読み込めませんでした。通信状況を確認して再試行するか、最新の data.js を読み込んでください。',true)
+    status('GitHubを読み込めませんでした。通信状況を確認して再試行してください。',true)
   } finally {
     $('sync').disabled = false
   }
 }
 async function handoff() {
-  const content = exportData()
+  const items = visibleItems(data)
+  const content = exportData(items)
   if (!content) return
-  $('output').value = content
+  $('output').value = ''
   $('manual').hidden = true
   $('steps').hidden = true
-  $('summary').textContent = $('counts').textContent + '（非表示を含む）'
+  $('edit-link').removeAttribute('href')
+  $('destination').textContent = ''
+  $('summary').textContent = '商品 ' + items.products.length + '件・バナー ' + items.banners.length + '件（非表示は除外）'
   message('copied','')
-  message('check','作業用ブランチの最新データを確認中…')
+  message('check','最新の掲載データを確認中…')
   $('handoff').showModal()
   const attempt = Symbol()
   $('handoff').attempt = attempt
   try {
     const remote = await readBranch()
-    if (attempt !== $('handoff').attempt) return
-    if (remote === JSON.stringify(data)) {
-      base = remote
-      lastExport = remote
-      message('check','GitHubのデータと一致しています。保存操作は不要です。')
+    if (attempt !== $('handoff').attempt || !$('handoff').open) return
+    const live = remote.branch === 'main'
+    const root = 'https://github.com/' + repo
+    const path = '/' + remote.branch + '/' + filePath
+    $('current').href = root + '/blob' + path
+    $('destination').textContent = live
+      ? '公開用です。main への保存で一般向けサイトが更新されます。'
+      : '作業用です。サイトは公開されません。'
+    if (remote.json === JSON.stringify(items)) {
+      rememberBase(remote)
+      message('check','GitHubの表示分と一致しています。保存操作は不要です。')
       return
     }
-    if (remote !== base) {
-      message('check','GitHubと編集開始時のデータが異なります。上書きを避けるため、下書きをファイルに保存してから「GitHubから読込」で最新の内容を取り込み、変更を加え直してください。',true)
+    if (remote.branch !== targetBranch || remote.json !== base) {
+      message('check','保存先またはデータが変わりました。上書きを避けるため、「全件を保存」で下書きを保管してから「GitHubから読込」で最新の内容を取り込んでください。',true)
       return
     }
-    message('check','確認できました。次の手順で一覧全体を更新します。')
+    $('branch').textContent = remote.branch
+    $('edit-link').href = root + '/edit' + path
+    $('output').value = content
+    message('check','以下の手順で表示分を更新します。非表示の項目はこの端末に残ります。')
+    $('steps').hidden = false
   } catch {
     if (attempt !== $('handoff').attempt) return
-    message('check','最新の内容を確認できませんでした。現在のデータと見比べて、ほかの変更を上書きしないようにしてください。',true)
+    message('check','最新の状態を確認できません。通信状況を確認してもう一度お試しください。',true)
   }
-  $('steps').hidden = false
 }
 $('github').onclick = $('to-github').onclick = handoff
 $('copy-to-github').onclick = async () => {
@@ -458,7 +510,7 @@ $('view').onclick = () => {
   if (remoteImages && !confirm('外部の広告画像を配信元から読み込んでプレビューしますか？')) return
   frame.catalogPreview = structuredClone(data)
   if ($('embedded-shop')) frame.srcdoc = $('embedded-shop').value
-  else frame.src = '../index.html'
+  else frame.src = '../shopping/index.html'
   $('viewer').showModal()
 }
 $('viewer').onclose = () => {

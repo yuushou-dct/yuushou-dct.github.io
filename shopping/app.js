@@ -156,7 +156,6 @@ const stories = {
   }
 }
 const spotlight = [
-  ['CITY STYLE','好きな色で、','街へ出よう。','ファッション','ファッション'],
   ['SNEAKER COLLECTION','もっと軽く、','もっと自由に。','シューズ', shoes],
   ['SOUND SELECTION','好きな音と、','暮らす。','オーディオ', av],
   ['INTERIOR PICKS','わが家の、','特等席を。','インテリア', furniture]

@@ -48,7 +48,6 @@ main.wrap{padding:22px 0 72px}
 .art,#guide:after{position:absolute;inset:0;z-index:-2}
 .art{background:center / cover no-repeat;opacity:0;transition:opacity .55s ease}
 .art.active{opacity:1}
-.fashion{background-image:url(images/feature/fashion.webp)}
 .sky{background-image:url(images/feature/sky.webp)}
 .audio{background-image:url(images/feature/audio.webp)}
 .room{background-image:url(images/feature/room.webp)}
@@ -277,7 +276,6 @@ footer button{font-size:13px}
 }
 @media(max-width:680px){
   #guide{aspect-ratio:1;border-radius:15px;align-items:stretch}
-  .fashion{background-image:url(images/feature/fashionphone.webp)}
   #features button{font-size:clamp(10px,3.15vw,14px);min-height:44px;letter-spacing:-.04em}
   #features span{display:none}
   .sky{background-image:url(images/feature/skyphone.webp)}

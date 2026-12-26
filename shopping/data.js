@@ -1,4 +1,0 @@
-const catalog = {
-  "products": [],
-  "banners": []
-};
